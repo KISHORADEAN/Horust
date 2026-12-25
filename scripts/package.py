@@ -44,8 +44,7 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
         binaries.mkdir(parents=True)
         resources = contents / "Resources"
         resources.mkdir()
-        run("cargo", "run", "--locked", "--offline", "--release", "--example", "icon")
-        run("iconutil", "-c", "icns", "target/Mihon.iconset", "-o", resources / "Mihon.icns")
+        shutil.copyfile("assets/Mihon.icns", resources / "Mihon.icns")
         info = dict(CFBundleIdentifier="community.mihon.desktop",
                     CFBundleName="Mihon Desktop", CFBundleDisplayName="Mihon Desktop",
                     CFBundleExecutable="mihon-desktop", CFBundleIconFile="Mihon",
@@ -59,7 +58,9 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
         target = binaries / source.name
         if mac and args.intel:
             run("lipo", "-create", source, args.intel / source.name, "-output", target)
-            run("lipo", "-verify_arch", "arm64", "x86_64", target)
+            arches = subprocess.check_output(["lipo", "-archs", target], text=True).split()
+            if set(arches) != {"arm64", "x86_64"}:
+                raise RuntimeError(f"Missing slice in {target}: {arches}")
         else:
             shutil.copy2(source, target)
         target.chmod(0o755)

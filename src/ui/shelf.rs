@@ -28,6 +28,16 @@ fn last(s: &Series) -> i64 {
     s.chapters.iter().map(|c| c.last_read).max().unwrap_or(0)
 }
 
+fn continuation<'a>(list: &[&'a Series]) -> Option<(&'a Series, &'a Chapter)> {
+    let series = list
+        .iter()
+        .copied()
+        .filter(|s| s.chapters.iter().any(|c| !c.read))
+        .max_by_key(|s| last(s))
+        .filter(|s| last(s) > 0)?;
+    Some((series, next(series)?))
+}
+
 impl AppState {
     fn empty(&mut self, ui: &mut Ui) {
         let width = ui.available_width();
@@ -287,11 +297,7 @@ impl AppState {
                 }
                 if self.search.is_empty()
                     && self.filter == 0
-                    && let Some(s) = list
-                        .iter()
-                        .max_by_key(|s| last(s))
-                        .filter(|s| last(s) > 0 && !s.chapters.iter().all(|c| c.read))
-                    && let Some(c) = next(s)
+                    && let Some((s, c)) = continuation(&list)
                 {
                     card(ui).show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -550,5 +556,33 @@ impl AppState {
                     });
                 }
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resume_skips_newer_completed_series() {
+        let series = |last_read, read| Series {
+            chapters: vec![Chapter {
+                last_read,
+                read,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let older = series(10, false);
+        let done = series(20, true);
+        let unopened = series(0, false);
+        assert_eq!(
+            continuation(&[&older, &done, &unopened])
+                .unwrap()
+                .1
+                .last_read,
+            10
+        );
+        assert!(continuation(&[&done, &unopened]).is_none());
     }
 }

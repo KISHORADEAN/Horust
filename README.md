@@ -56,7 +56,7 @@ Aplikasi dan server menyimpan pustaka di direktori data lokal akun yang sama. Lo
 
 - Dukungan berkas lokal terbatas pada folder gambar serta CBZ/ZIP tanpa sandi. Belum mendukung RAR/CBR, 7z, EPUB, tracker atau cadangan Android.
 - Ekstensi APK bergantung pada Android. Sumber daring desktop menggunakan [OPDS 1.2](https://specs.opds.io/opds-1.2). Katalog mendukung tautan satu origin tanpa pengalihan dan arsip CBZ/ZIP hingga 512 MiB. Pencarian katalog menyaring halaman yang sedang dibuka.
-- Pembaca memuat satu halaman hingga 64 MiB terkompresi. Pratinjau tekstur menggunakan sisi terpanjang maksimal 4096 piksel. Bab besar dapat membutuhkan waktu lebih lama untuk dipindai.
+- Pembaca memuat satu halaman hingga 64 MiB terkompresi. Halaman webtoon panjang dibagi menjadi beberapa tekstur. Citra di atas 32 megapiksel atau lebih lebar dari batas GPU dapat diperkecil. Bab besar dapat membutuhkan waktu lebih lama untuk dipindai.
 
 ## Build dari source
 
@@ -82,3 +82,15 @@ python3 scripts/package.py macos --intel target/x86_64-apple-darwin/release
 ```
 
 Workflow GitHub Actions menguji dan mengemas kedua executable pada masing-masing OS. Hasil build masuk ke `dist/` bersama checksum SHA-256. Lisensi proyek tersedia di LICENSE dan atribusi di NOTICE.
+
+### Build silang dari macOS
+
+Paket Windows x64 dan Linux x64 juga bisa dibangun di Mac dengan Zig 0.14.1. Pasang target Rust dan tentukan lokasi executable Zig. Skrip memakai pustaka sistem dari Zig dan arsip impor dari Cargo. Uji aplikasi pada OS sasaran sebelum mendistribusikannya.
+
+```sh
+rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+ZIG=/jalur/absolut/zig ./scripts/cross.sh
+python3 scripts/check_package.py
+```
+
+Pemeriksaan mencakup checksum paket, format executable, arsitektur, dan uji MCP jika OS paket sama dengan OS host. Untuk memperbarui ikon Mac di source, jalankan `cargo run --example icon` lalu `iconutil -c icns target/Mihon.iconset -o assets/Mihon.icns`.
