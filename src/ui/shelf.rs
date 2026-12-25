@@ -1,0 +1,554 @@
+use super::*;
+use std::collections::BTreeSet;
+
+const IMPORTS: [(&str, &str, Icon); 3] = [
+    ("Buka arsip", "File CBZ atau ZIP", Icon::File),
+    ("Tambah seri", "Folder gambar atau bab", Icon::Folder),
+    ("Impor koleksi", "Folder berisi banyak seri", Icon::Stack),
+];
+
+fn timestamp(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|time| {
+            time.with_timezone(&chrono::Local)
+                .format("%d/%m/%Y  %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+fn next(s: &Series) -> Option<&Chapter> {
+    let states = s
+        .chapters
+        .iter()
+        .map(|c| (c.last_read, c.read))
+        .collect::<Vec<_>>();
+    resume(&states).map(|idx| &s.chapters[idx])
+}
+fn last(s: &Series) -> i64 {
+    s.chapters.iter().map(|c| c.last_read).max().unwrap_or(0)
+}
+
+impl AppState {
+    fn empty(&mut self, ui: &mut Ui) {
+        let width = ui.available_width();
+        let (r, _) = ui.allocate_exact_size(vec2(width, 240.), Sense::hover());
+        dusk(ui.painter(), r);
+        let mut box_ui = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(
+            r.min + vec2(30., 39.),
+            vec2((width * 0.48).min(370.), 177.),
+        )));
+        box_ui.label(
+            RichText::new("MIHON    /    DESKTOP")
+                .size(12.)
+                .color(CORAL)
+                .strong(),
+        );
+        box_ui.label(
+            RichText::new("Mulai koleksimu")
+                .size(31.)
+                .color(PAPER)
+                .strong(),
+        );
+        box_ui.label(
+            RichText::new("Seret komik ke jendela ini atau pilih sumber bacaan di bawah.")
+                .size(15.)
+                .color(PAPER),
+        );
+        box_ui.add_space(3.);
+        if box_ui.add(primary("Jelajahi katalog")).clicked() {
+            self.go(Tab::Catalog);
+        }
+        ui.add_space(16.);
+        ui.label(RichText::new("Impor dari perangkat").size(19.).strong());
+        ui.columns(3, |cols| {
+            for (i, (name, desc, symbol)) in IMPORTS.iter().enumerate() {
+                let ui = &mut cols[i];
+                let (r, res) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 128.), Sense::click());
+                let p = ui.painter();
+                p.rect(
+                    r,
+                    13,
+                    surface(ui),
+                    if res.hovered() {
+                        Stroke::new(1_f32, CORAL)
+                    } else {
+                        line(ui)
+                    },
+                    StrokeKind::Inside,
+                );
+                icon(p, r.min + vec2(28., 28.), *symbol, accent(ui));
+                p.text(
+                    r.min + vec2(18., 56.),
+                    Align2::LEFT_TOP,
+                    *name,
+                    FontId::proportional(17.),
+                    ui.visuals().text_color(),
+                );
+                p.text(
+                    r.min + vec2(18., 85.),
+                    Align2::LEFT_TOP,
+                    *desc,
+                    FontId::proportional(if r.width() < 210. { 12. } else { 14. }),
+                    dim(ui),
+                );
+                if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    self.pick(ui.ctx(), i);
+                }
+            }
+        });
+    }
+
+    pub(super) fn shelf(&mut self, ui: &mut Ui, data: &Library) {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(TABS.iter().find(|t| t.0 == self.tab).unwrap().1)
+                    .size(27.)
+                    .strong(),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.menu_button(
+                    RichText::new("+  Tambah").strong().color(accent(ui)),
+                    |ui| {
+                        for (i, (name, _, _)) in IMPORTS.iter().enumerate() {
+                            if ui.button(*name).clicked() {
+                                ui.close_menu();
+                                self.pick(ui.ctx(), i);
+                            }
+                        }
+                    },
+                );
+                if !self.search.is_empty() && ui.small_button("×").clicked() {
+                    self.search.clear();
+                }
+                let res = ui.add(
+                    TextEdit::singleline(&mut self.search)
+                        .desired_width(196.)
+                        .margin(Margin::symmetric(12, 9))
+                        .hint_text("Cari judul atau penulis"),
+                );
+                if ui.input(|i| i.modifiers.command && i.key_pressed(Key::F)) {
+                    res.request_focus();
+                }
+            });
+        });
+        ui.add_space(12.);
+        if data.series.is_empty() && self.tab == Tab::Shelf {
+            self.empty(ui);
+            return;
+        }
+        let query = self.search.to_lowercase();
+        let mut list = data
+            .series
+            .iter()
+            .filter(|s| {
+                (self.tab != Tab::Favorite || s.favorite)
+                    && (s.title.to_lowercase().contains(&query)
+                        || s.author.to_lowercase().contains(&query))
+            })
+            .collect::<Vec<_>>();
+        if matches!(self.tab, Tab::History | Tab::Updates) {
+            let history = self.tab == Tab::History;
+            let mut rows = list
+                .into_iter()
+                .flat_map(|s| s.chapters.iter().map(move |c| (s, c)))
+                .filter(|(_, c)| !history || c.last_read > 0)
+                .collect::<Vec<_>>();
+            rows.sort_by_key(|(_, c)| {
+                std::cmp::Reverse(if history { c.last_read } else { c.added })
+            });
+            if rows.is_empty() {
+                note(
+                    ui,
+                    if history {
+                        "Belum ada bab yang dibaca."
+                    } else {
+                        "Tidak ada bab yang cocok."
+                    },
+                );
+            }
+            ScrollArea::vertical()
+                .id_salt(self.tab)
+                .show_rows(ui, 60., rows.len(), |ui, range| {
+                    for i in range {
+                        let (s, c) = rows[i];
+                        let (rect, res) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), 60.), Sense::click());
+                        let p = ui.painter();
+                        p.rect_filled(
+                            rect,
+                            8,
+                            if res.hovered() {
+                                ui.visuals().widgets.inactive.weak_bg_fill
+                            } else {
+                                surface(ui)
+                            },
+                        );
+                        let left = rect.left_top() + vec2(16., 8.);
+                        let p = p.with_clip_rect(
+                            Rect::from_min_max(rect.min, rect.max - vec2(174., 0.))
+                                .intersect(ui.clip_rect()),
+                        );
+                        p.text(
+                            left,
+                            Align2::LEFT_TOP,
+                            &s.title,
+                            FontId::proportional(16.),
+                            ui.visuals().text_color(),
+                        );
+                        p.text(
+                            left + vec2(0., 24.),
+                            Align2::LEFT_TOP,
+                            format!("{}    •    {} / {} halaman", c.name, c.page, c.pages),
+                            FontId::proportional(13.),
+                            dim(ui),
+                        );
+                        ui.painter().text(
+                            rect.right_center() - vec2(15., 0.),
+                            Align2::RIGHT_CENTER,
+                            timestamp(if history { c.last_read } else { c.added }),
+                            FontId::proportional(13.),
+                            dim(ui),
+                        );
+                        if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                            self.open_chapter(s, c);
+                        }
+                    }
+                });
+            return;
+        }
+        let categories = data
+            .series
+            .iter()
+            .map(|s| s.category.as_str())
+            .filter(|c| !c.is_empty())
+            .collect::<BTreeSet<_>>();
+        if !categories.contains(self.category.as_str()) {
+            self.category.clear();
+        }
+        ui.horizontal(|ui| {
+            for (n, name) in ["Semua", "Belum selesai", "Selesai"].iter().enumerate() {
+                ui.selectable_value(&mut self.filter, n, *name);
+            }
+            if !categories.is_empty() {
+                ComboBox::from_id_salt("category")
+                    .width(140.)
+                    .selected_text(if self.category.is_empty() {
+                        "Kategori"
+                    } else {
+                        &self.category
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.category, String::new(), "Semua kategori");
+                        for cat in categories {
+                            ui.selectable_value(&mut self.category, cat.to_owned(), cat);
+                        }
+                    });
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .button(if self.prefs.newest {
+                        "Terakhir dibaca"
+                    } else {
+                        "Judul A–Z"
+                    })
+                    .on_hover_text("Ubah urutan")
+                    .clicked()
+                {
+                    self.prefs.newest = !self.prefs.newest;
+                    self.save();
+                }
+            });
+        });
+        list.retain(|s| {
+            let done = s.chapters.iter().all(|c| c.read);
+            (self.category.is_empty() || s.category == self.category)
+                && (self.filter == 0 || (self.filter == 2) == done)
+        });
+        list.sort_by_cached_key(|s| s.title.to_lowercase());
+        if self.prefs.newest {
+            list.sort_by_key(|s| std::cmp::Reverse(last(s)));
+        }
+        ui.add_space(6.);
+        ScrollArea::vertical()
+            .id_salt((self.tab, self.filter, &self.search, &self.category))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if list.is_empty() {
+                    note(
+                        ui,
+                        if self.tab == Tab::Favorite {
+                            "Tidak ada favorit yang cocok. Pilih Favorit pada detail seri."
+                        } else {
+                            "Tidak ada seri yang cocok."
+                        },
+                    );
+                    return;
+                }
+                if self.search.is_empty()
+                    && self.filter == 0
+                    && let Some(s) = list
+                        .iter()
+                        .max_by_key(|s| last(s))
+                        .filter(|s| last(s) > 0 && !s.chapters.iter().all(|c| c.read))
+                    && let Some(c) = next(s)
+                {
+                    card(ui).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(vec2(62., 82.), Sense::hover());
+                            self.draw_cover(ui, s, r);
+                            ui.vertical(|ui| {
+                                ui.set_width(ui.available_width() - 145.);
+                                ui.label(
+                                    RichText::new("LANJUT BACA")
+                                        .size(11.)
+                                        .color(accent(ui))
+                                        .strong(),
+                                );
+                                short(ui, &s.title, 19., ui.visuals().text_color());
+                                short(
+                                    ui,
+                                    &format!(
+                                        "{}   •   Halaman {} dari {}",
+                                        c.name,
+                                        c.page.max(1),
+                                        c.pages
+                                    ),
+                                    13.,
+                                    dim(ui),
+                                );
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.add(primary("Lanjutkan")).clicked() {
+                                    self.open_chapter(s, c);
+                                }
+                            });
+                        });
+                    });
+                    ui.add_space(10.);
+                }
+                note(ui, format!("{} seri", list.len()));
+                let cols = ((ui.available_width() + 18.) / 171.).floor().max(2.) as usize;
+                let w = (ui.available_width() - 18. * (cols - 1) as f32) / cols as f32;
+                let h = w * 1.38;
+                for row in list.chunks(cols) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 18.;
+                        for &s in row {
+                            let (r, res) = ui.allocate_exact_size(vec2(w, h + 62.), Sense::click());
+                            if !ui.is_rect_visible(r) {
+                                continue;
+                            }
+                            let cover = Rect::from_min_size(r.min, vec2(w, h));
+                            self.draw_cover(ui, s, cover);
+                            if res.hovered() {
+                                ui.painter().rect_stroke(
+                                    cover,
+                                    9,
+                                    Stroke::new(2_f32, CORAL),
+                                    StrokeKind::Inside,
+                                );
+                            }
+                            let unread = s.chapters.iter().filter(|c| !c.read).count();
+                            if unread > 0 {
+                                let badge = Rect::from_min_size(
+                                    cover.min + vec2(8., 8.),
+                                    vec2(32. + (unread.ilog10() as f32 * 4.), 24.),
+                                );
+                                ui.painter().rect_filled(badge, 7, CORAL);
+                                ui.painter().text(
+                                    badge.center(),
+                                    Align2::CENTER_CENTER,
+                                    unread.to_string(),
+                                    FontId::proportional(13.),
+                                    INK,
+                                );
+                            }
+                            let p = ui.painter().with_clip_rect(r.intersect(ui.clip_rect()));
+                            p.text(
+                                cover.left_bottom() + vec2(0., 8.),
+                                Align2::LEFT_TOP,
+                                &s.title,
+                                FontId::proportional(16.),
+                                ui.visuals().text_color(),
+                            );
+                            let sub = if !s.category.is_empty() {
+                                format!("{} bab  •  {}", s.chapters.len(), s.category)
+                            } else {
+                                format!("{} bab", s.chapters.len())
+                            };
+                            p.text(
+                                cover.left_bottom() + vec2(0., 31.),
+                                Align2::LEFT_TOP,
+                                sub,
+                                FontId::proportional(13.),
+                                dim(ui),
+                            );
+                            if res
+                                .on_hover_cursor(CursorIcon::PointingHand)
+                                .on_hover_text(format!("{} • {unread} bab belum dibaca", s.title))
+                                .clicked()
+                            {
+                                self.details(s);
+                            }
+                        }
+                    });
+                }
+            });
+    }
+
+    fn draw_cover(&mut self, ui: &mut Ui, s: &Series, rect: Rect) {
+        ui.painter().rect_filled(rect, 9, surface(ui));
+        match self.images.cover(s) {
+            Some(Ok(tex)) => {
+                let aspect = tex.aspect_ratio() / rect.aspect_ratio();
+                let uv = Rect::from_center_size(
+                    pos2(0.5, 0.5),
+                    vec2((1. / aspect).min(1.), aspect.min(1.)),
+                );
+                Image::new(&tex).uv(uv).corner_radius(9).paint_at(ui, rect);
+            }
+            Some(Err(_)) => icon(ui.painter(), rect.center(), Icon::Books, dim(ui)),
+            None => {
+                Spinner::new()
+                    .paint_at(ui, Rect::from_center_size(rect.center(), Vec2::splat(22.)));
+            }
+        }
+    }
+
+    pub(super) fn show_detail(&mut self, ui: &mut Ui, s: &Series) {
+        ui.horizontal(|ui| {
+            if ui.button("‹  Kembali").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.detail = None;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.confirm {
+                    if ui.button("Batal").clicked() {
+                        self.confirm = false;
+                    }
+                    if ui
+                        .button("Keluarkan dari pustaka")
+                        .on_hover_text("File asli tetap ada")
+                        .clicked()
+                    {
+                        self.change(self.store.remove(s.id));
+                        self.detail = None;
+                    }
+                } else if ui.button("Keluarkan…").clicked() {
+                    self.confirm = true;
+                }
+                if ui.selectable_label(s.favorite, "Favorit").clicked() {
+                    self.change(self.store.set_favorite(s.id, !s.favorite));
+                }
+            });
+        });
+        ui.add_space(8.);
+        ui.horizontal_top(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(140., 196.), Sense::hover());
+            self.draw_cover(ui, s, r);
+            ui.add_space(10.);
+            ui.vertical(|ui| {
+                short(ui, &s.title, 25., ui.visuals().text_color());
+                short(
+                    ui,
+                    if s.author.is_empty() {
+                        "Koleksi lokal"
+                    } else {
+                        &s.author
+                    },
+                    14.,
+                    dim(ui),
+                );
+                if !s.description.is_empty() {
+                    short(ui, &s.description, 14., dim(ui));
+                }
+                ui.horizontal(|ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut self.edit)
+                            .hint_text("Nama kategori")
+                            .desired_width(180.),
+                    );
+                    if ui.button("Simpan kategori").clicked() {
+                        self.change(self.store.set_category(s.id, &self.edit));
+                    }
+                });
+                if let Some(c) = next(s)
+                    && ui
+                        .add(primary(if last(s) > 0 {
+                            "Lanjut baca"
+                        } else {
+                            "Mulai baca"
+                        }))
+                        .clicked()
+                {
+                    self.open_chapter(s, c);
+                }
+                short(ui, &s.path.to_string_lossy(), 12., dim(ui));
+            });
+        });
+        ui.add_space(12.);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("{} bab", s.chapters.len()))
+                    .size(20.)
+                    .strong(),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.checkbox(&mut self.marked, "Hanya penanda");
+            });
+        });
+        let chapters = s
+            .chapters
+            .iter()
+            .filter(|c| !self.marked || c.bookmark)
+            .collect::<Vec<_>>();
+        if chapters.is_empty() {
+            note(ui, "Belum ada bab yang ditandai.");
+        }
+        ScrollArea::vertical()
+            .id_salt(("chapters", s.id, self.marked))
+            .show_rows(ui, 42., chapters.len(), |ui, range| {
+                for c in &chapters[range] {
+                    ui.push_id(c.id, |ui| {
+                        ui.horizontal(|ui| {
+                            let width = ui.available_width();
+                            if ui
+                                .add_sized(
+                                    [width - 316., 42.],
+                                    Button::new(&c.name).truncate().frame(false),
+                                )
+                                .on_hover_text(&c.name)
+                                .clicked()
+                            {
+                                self.open_chapter(s, c);
+                            }
+                            ui.allocate_ui(vec2(92., 42.), |ui| {
+                                note(ui, format!("{} / {} hlm", c.page, c.pages));
+                            });
+                            if ui
+                                .add_sized(
+                                    [92., 38.],
+                                    Button::new(if c.read { "Selesai" } else { "Belum" })
+                                        .selected(c.read),
+                                )
+                                .on_hover_text(if c.read {
+                                    "Atur ulang progres"
+                                } else {
+                                    "Tandai selesai"
+                                })
+                                .clicked()
+                            {
+                                self.change(self.store.set_read(c.id, !c.read));
+                            }
+                            if ui
+                                .add_sized([94., 38.], Button::new("Penanda").selected(c.bookmark))
+                                .clicked()
+                            {
+                                self.change(self.store.set_bookmark(c.id, !c.bookmark));
+                            }
+                        });
+                    });
+                }
+            });
+    }
+}
