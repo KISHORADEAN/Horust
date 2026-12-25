@@ -1,4 +1,4 @@
-# Mihon Desktop 0.2.0
+# Mihon Desktop 0.3.0
 
 Edisi komunitas untuk membaca komik di Windows, Linux, dan macOS. Antarmuka dan server MCP ditulis dalam Rust. Proyek ini independen dari [Mihon untuk Android](https://github.com/mihonapp/mihon).
 
@@ -32,13 +32,18 @@ Sampul dan ComicInfo.xml opsional. Aplikasi membaca arsip tanpa mengekstrak ke d
 ## Ekstensi Android
 
 1. Buka **Ekstensi → Unduh dan mulai**. Aplikasi mengambil paket [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) dari GitHub sekali, memeriksa SHA-256, lalu mengekstrak Java dan server. Jika arsip resmi sudah ada, gunakan **Pilih arsip resmi**. Pada sesi berikutnya pilih **Mulai lokal**.
-2. Pilih **Pasang APK** atau seret satu berkas `.apk` ekstensi Mihon/Tachiyomi ke jendela. Periksa nama berkas dan tujuan sebelum mengonfirmasi. **APK menjalankan kode dengan izin akun server. Gunakan hanya berkas dari penerbit yang kamu percaya.** Tidak ada APK atau repositori bawaan.
-3. Pilih sumber dan klik **Populer**, atau masukkan judul lalu klik **Cari**. Buka **Daftar bab → Unduh & baca**. Aplikasi memeriksa gambar dan menyimpan bab lengkap di `downloads/suwayomi` sebagai CBZ. Bab tetap tersedia di **Pustaka** dan MCP setelah server dihentikan. Batas per bab 5.000 halaman dan 512 MiB. Progres baca disimpan di desktop.
-4. Gunakan **Terpasang → Lepas** untuk mencopot ekstensi di server. Unduhan desktop tetap ada. **Hentikan** menutup server lokal. Menutup aplikasi secara normal juga menghentikannya.
+2. Pilih **Repositori** dan tempel alamat indeks dari penerbit tepercaya. Misalnya alamat yang diakhiri `/index.min.json` atau `/repo.json`. Klik **Tambah**, periksa tujuan, lalu konfirmasi. Gunakan **Kelola** untuk menambahkan alamat lain atau menghapus repositori. Menghapus repositori mempertahankan ekstensi terpasang.
+3. Cari nama ekstensi atau nama paket. Pilih bahasa, misalnya **ID**. Klik **Pasang** lalu periksa nama paket, repositori dan alamat berkas sebelum mengonfirmasi. Untuk APK yang sudah kamu miliki, pilih **Pasang APK** atau seret satu file ke jendela.
+4. Pilih sumber dan klik **Populer**, atau masukkan judul lalu klik **Cari**. Buka **Daftar bab → Unduh & baca**. Aplikasi memeriksa gambar dan menyimpan bab lengkap di `downloads/suwayomi` sebagai CBZ. Bab tetap tersedia di **Pustaka** dan MCP setelah server dihentikan. Batas per bab 5.000 halaman dan 512 MiB. Progres baca disimpan di desktop.
+5. Buka **Repositori → Pembaruan** untuk menyaring paket dengan versi baru. Klik **Perbarui** dan konfirmasi. Gunakan **Terpasang → Lepas** untuk mencopot ekstensi di server. Unduhan desktop tetap ada. **Hentikan** menutup server lokal. Menutup aplikasi secara normal juga menghentikannya.
+
+**Ekstensi menjalankan kode dengan izin akun server.** Gunakan hanya repositori dan berkas dari penerbit yang kamu percaya. Tidak ada repositori atau APK bawaan. Aplikasi meminta konfirmasi untuk setiap pemasangan dan pembaruan. Suwayomi dapat memilih berkas JAR saat penerbit menyediakannya. Konfirmasi menampilkan alamat yang dilaporkan server. Aplikasi tidak memverifikasi identitas penerbit.
+
+Repositori disimpan di server Suwayomi yang aktif. Gunakan alamat HTTPS tanpa login, parameter, atau fragmen. HTTP hanya didukung di loopback yang mengacu pada komputer server. Menu **Repositori** membutuhkan API GraphQL Suwayomi dengan dukungan extension store. Jika menu tersebut tidak tersedia di server lama, gunakan **Pasang APK** atau perbarui server. Gunakan **Muat ulang** untuk mengambil ulang indeks.
 
 Server lokal hanya mendengarkan di `127.0.0.1` pada port sementara. Kredensial acak, basis data, APK terpasang dan log berada di subfolder privat `suwayomi-data` dalam direktori data aplikasi. Simpan folder ini dengan aman. Berkas pendukung ada di `suwayomi-runtime-v2.4.2373`. Jika diperlukan, pemasangan manual dari source memakai `cargo run --locked --example setup_suwayomi -- /jalur/ke/arsip`.
 
-Untuk server sendiri, masukkan alamat dasar seperti `http://127.0.0.1:4567` atau `https://komik.example.org` tanpa `/api/v1`. Mendukung akses tanpa login atau Basic, dengan HTTP terbatas ke loopback. **Putuskan** menghapus sesi desktop dan membiarkan server tersebut berjalan. Pemasangan dan pelepasan ekstensi memengaruhi seluruh pengguna server tersebut.
+Untuk server sendiri, masukkan alamat dasar seperti `http://127.0.0.1:4567` atau `https://komik.example.org` tanpa `/api/v1`. Mendukung akses tanpa login atau Basic, dengan HTTP terbatas ke loopback. **Putuskan** menghapus sesi desktop dan membiarkan server tersebut berjalan. Perubahan repositori dan ekstensi memengaruhi semua pengguna server tersebut.
 
 Kompatibilitas mengikuti [API ekstensi Suwayomi](https://github.com/Suwayomi/Suwayomi-Server/blob/v2.4.2373/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/PackageTools.kt) versi 1.3–1.6. Fitur khusus Android, WebView, login interaktif dan pengaturan khusus sumber dapat membuat sebagian ekstensi tidak berfungsi. Mode lokal menonaktifkan WebView. MCP hanya mengakses pustaka desktop dan tidak dapat memasang APK.
 

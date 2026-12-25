@@ -1,6 +1,7 @@
-//! Suwayomi REST v1. Only the selected server receives credentials and APKs.
+//! Suwayomi REST v1 and GraphQL. Only the selected server receives credentials and APKs.
 //! Links inside API responses never become outbound requests.
 mod download;
+pub mod repository;
 pub mod runtime;
 pub use runtime::Local;
 
@@ -97,21 +98,24 @@ pub struct Client {
     auth: Option<String>,
     namespace: String,
 }
+fn valid_address(url: &Url) -> bool {
+    let local = match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(Host::Domain("localhost")) => true,
+        _ => false,
+    };
+    (url.scheme() == "https" || (local && url.scheme() == "http"))
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
 impl Client {
     pub fn new(address: &str, user: &str, password: &str) -> Result<Self> {
         let url = Url::parse(address.trim()).context("Alamat Suwayomi tidak valid")?;
-        let local = match url.host() {
-            Some(Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(Host::Ipv6(ip)) => ip.is_loopback(),
-            Some(Host::Domain("localhost")) => true,
-            _ => false,
-        };
         ensure!(
-            (url.scheme() == "https" || (local && url.scheme() == "http"))
-                && url.username().is_empty()
-                && url.password().is_none()
-                && url.query().is_none()
-                && url.fragment().is_none(),
+            valid_address(&url),
             "Gunakan alamat HTTPS atau HTTP lokal tanpa login atau parameter di URL"
         );
         ensure!(

@@ -330,3 +330,83 @@ fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
     assert!(app.reader.is_none());
     visible(&mut app, "Unduh & baca");
 }
+
+#[test]
+fn connected_desktop_offers_repository_browsing_without_installing() {
+    use mihon_desktop::suwayomi::Client;
+    let home = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let store = Store::open(home.path().into()).unwrap();
+    let mut app = App::new(&ctx, store, home.path().into()).unwrap().inner;
+    app.go(Tab::Extensions);
+    let client = Client::new("http://127.0.0.1:1", "", "").unwrap();
+    app.receive_extension(&ctx, extensions::Response::Connected(client, vec![]));
+    let output = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(850., 590.))),
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    );
+    assert!(output.shapes.iter().any(|s|matches!(&s.shape,Shape::Text(t) if t.galley.text()=="Repositori" && s.clip_rect.contains(t.visual_bounding_rect().center()))),"missing repository browser");
+    assert!(app.work.is_none());
+}
+
+#[test]
+fn repository_package_click_requires_confirmation_and_cancel_keeps_selection() {
+    use mihon_desktop::suwayomi::Client;
+    let home = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let store = Store::open(home.path().into()).unwrap();
+    let mut app = App::new(&ctx, store, home.path().into()).unwrap().inner;
+    app.go(Tab::Extensions);
+    let client = Client::new("http://127.0.0.1:1", "", "").unwrap();
+    app.receive_extension(&ctx, extensions::Response::Connected(client, vec![]));
+    let catalog=serde_json::from_str(r#"{
+        "extensionStores":[{"name":"Contoh","indexUrl":"https://example.org/repo.json"}],
+        "extensions":[{"name":"Uji","lang":"id","pkgName":"dev.test","versionName":"1.4.1",
+        "isInstalled":false,"hasUpdate":false,"isObsolete":false,"storeIndexUrl":"https://example.org/repo.json",
+        "apkUrl":"https://example.org/apk/demo.apk"}]}"#).unwrap();
+    app.receive_extension(&ctx, extensions::Response::Repositories(catalog, None));
+    let click = |app: &mut AppState, name: &str| {
+        let output = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(920., 676.))),
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+        let pos = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t)
+                    if t.galley.text() == name
+                        && s.clip_rect.contains(t.visual_bounding_rect().center()) =>
+                {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{name} not visible"));
+        for pressed in [true, false] {
+            frame(
+                &ctx,
+                app,
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert!(app.work.is_none());
+    };
+    click(&mut app, "Pasang");
+    click(&mut app, "Batal");
+    click(&mut app, "Pasang");
+}

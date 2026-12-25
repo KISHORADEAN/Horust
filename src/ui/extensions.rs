@@ -1,3 +1,4 @@
+mod repository;
 use super::*;
 use mihon_desktop::suwayomi::{
     Client, Extension, Local, Manga, Progress, RemoteChapter, Results, Source, runtime,
@@ -17,17 +18,20 @@ pub(super) struct State {
     results: Option<(String, u32, Results)>,
     book: Option<(Manga, Vec<RemoteChapter>)>,
     packages: Option<Vec<Extension>>,
+    repositories: repository::View,
     confirm: Option<Change>,
 }
 enum Change {
     Install(PathBuf),
     Remove(Extension),
+    Repository(Box<repository::Edit>),
 }
 enum Action {
     Setup(Option<PathBuf>),
     Start,
     Connect,
     Packages,
+    Repositories,
     Refresh,
     Change(Change),
     Search(String, u32),
@@ -39,6 +43,10 @@ pub(super) enum Response {
     Connected(Client, Vec<Source>),
     Sources(Vec<Source>, &'static str),
     Packages(Vec<Extension>),
+    Repositories(
+        mihon_desktop::suwayomi::repository::Catalog,
+        Option<&'static str>,
+    ),
     Results(String, u32, Results),
     Chapters(Manga, Vec<RemoteChapter>),
     Open(u64),
@@ -83,7 +91,14 @@ impl AppState {
                 ext.book = None;
                 ext.results = None;
                 ext.packages = None;
+                ext.repositories = repository::View::default();
                 self.notify(message);
+            }
+            Response::Repositories(catalog, message) => {
+                ext.repositories.receive(catalog, message.is_some());
+                if let Some(message) = message {
+                    self.notify(message);
+                }
             }
             Response::Packages(items) => ext.packages = Some(items),
             Response::Results(q, page, list) => ext.results = Some((q, page, list)),
@@ -176,9 +191,13 @@ impl AppState {
                     .map(|s| s.id.clone());
                 self.extension_job(ctx, move |store, progress| {
                     Ok(match request {
+                        Action::Repositories => {
+                            Response::Repositories(client.repositories()?, None)
+                        }
                         Action::Packages => Response::Packages(client.installed_extensions()?),
                         Action::Change(change) => {
                             let message = match change {
+                                Change::Repository(edit) => return edit.execute(&client),
                                 Change::Install(file) => {
                                     client.install_apk(&file)?;
                                     "APK terpasang. Pilih sumber untuk mulai membaca."
@@ -270,7 +289,7 @@ impl State {
                 });
                 note(ui,"Gunakan HTTPS atau HTTP di localhost. Login Basic hanya berlaku selama sesi ini.");
             });
-            note(ui,"Pilih Pasang APK atau seret satu APK ke jendela. Kompatibilitas bergantung pada ekstensi dan situs sumber.");
+            note(ui,"Setelah terhubung, buka Repositori atau pasang APK dari berkas.");
         });
         action
     }
@@ -285,25 +304,30 @@ impl State {
         if let Some(change) = &self.confirm {
             let mut cancel = false;
             let mut apply = false;
-            card(ui).show(ui,|ui|{
-                ui.set_width(ui.available_width());
-                let label=match change{
-                    Change::Install(path)=>{
-                        ui.strong("Pasang ekstensi Android?");
-                        ui.label(path.to_string_lossy());
-                        note(ui,format!("APK dikirim ke {server} dan dapat menjalankan kode dengan izin server. Pasang hanya berkas dari penerbit yang kamu percaya."));
-                        "Percaya dan pasang"
-                    }
-                    Change::Remove(ext)=>{
-                        ui.strong(format!("Lepas {} dari {server}?",ext.name));
-                        ui.label(&ext.pkg_name);
-                        note(ui,"Semua pengguna server kehilangan akses ke ekstensi ini. Unduhan desktop tetap ada.");
-                        "Lepas ekstensi"
-                    }
-                };
-                ui.horizontal(|ui|{
-                    if ui.button("Batal").clicked(){cancel=true;}
-                    if ui.add(primary(label)).clicked(){apply=true;}
+            ScrollArea::vertical().id_salt("confirm-extension").show(ui, |ui| {
+                card(ui).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let label = match change {
+                        Change::Repository(edit) => edit.confirm(ui, server),
+                        Change::Install(path) => {
+                            ui.strong("Pasang ekstensi Android?");
+                            ui.label(path.to_string_lossy());
+                            note(ui, format!("APK dikirim ke {server} dan dapat menjalankan kode dengan izin server."));
+                            note(ui, "Pasang hanya berkas dari penerbit yang kamu percaya.");
+                            "Percaya dan pasang"
+                        }
+                        Change::Remove(ext) => {
+                            ui.strong(format!("Lepas {} dari {server}?", ext.name));
+                            ui.label(&ext.pkg_name);
+                            note(ui, "Semua pengguna server kehilangan akses ke ekstensi ini.");
+                            note(ui, "Unduhan desktop tetap ada.");
+                            "Lepas ekstensi"
+                        }
+                    };
+                    ui.horizontal(|ui| {
+                        cancel = ui.button("Batal").clicked();
+                        apply = ui.add(primary(label)).clicked();
+                    });
                 });
             });
             if cancel {
@@ -313,6 +337,9 @@ impl State {
                 return self.confirm.take().map(Action::Change);
             }
             return action;
+        }
+        if self.repositories.catalog.is_some() {
+            return self.repositories.show(ui, &mut self.confirm);
         }
         if let Some(packages) = &self.packages {
             let mut back = false;
@@ -375,6 +402,9 @@ impl State {
             {
                 self.select_apk(path);
             }
+            if ui.button("Repositori").clicked() {
+                action = Some(Action::Repositories);
+            }
             if ui.button("Terpasang").clicked() {
                 action = Some(Action::Packages);
             }
@@ -385,7 +415,7 @@ impl State {
         if self.sources.iter().all(|s| s.id == "0") {
             note(
                 ui,
-                "Belum ada sumber dari ekstensi. Pilih Pasang APK untuk menambahkan sumber.",
+                "Belum ada sumber dari ekstensi. Tambahkan repositori atau pasang APK.",
             );
         }
         if self.sources.is_empty() {

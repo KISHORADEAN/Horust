@@ -1,4 +1,4 @@
-# Verifikasi Mihon Desktop 0.2.0
+# Verifikasi Mihon Desktop 0.3.0
 
 Pengujian lokal pada 25 Desember 2026 memakai macOS Apple Silicon, rustc 1.100.0 dan Zig 0.14.1. Hasil di bawah mencakup source pada branch lokal `desktop`.
 
@@ -6,9 +6,9 @@ Pengujian lokal pada 25 Desember 2026 memakai macOS Apple Silicon, rustc 1.100.0
 
 | Perintah | Hasil |
 | --- | --- |
-| `cargo run --offline --locked --example setup_suwayomi` | Unduhan paket resmi macOS arm64, verifikasi SHA-256, dan instalasi server serta Java lulus. |
+| `cargo run --offline --locked --example setup_suwayomi` | Unduhan daring diverifikasi pada 0.2.0. Tes 0.3.0 memeriksa SHA-256 dan memasang ulang runtime dari arsip resmi di folder sementara. |
 | `sh tests/android-fixture/build.sh` | APK contoh terbuat dari [source uji](../tests/android-fixture/README.md) dan lolos uji ZIP. |
-| `MIHON_TEST_APK="$PWD/target/android-fixture/demo.apk" MIHON_TEST_ARCHIVE=/private/tmp/mihon-suwayomi-mac-arm64.tar.gz cargo test --locked --offline -- --include-ignored` | 31 lulus, 0 gagal. 10 tes OPDS, 10 tes navigasi dan antarmuka, 4 tes pustaka, 4 tes proses MCP dan 3 tes Suwayomi. |
+| `MIHON_TEST_APK="$PWD/target/android-fixture/demo.apk" MIHON_TEST_ARCHIVE=/private/tmp/mihon-suwayomi-mac-arm64.tar.gz cargo test --locked --offline -- --include-ignored` | 37 lulus, 0 gagal. 10 tes OPDS, 13 tes navigasi dan antarmuka, 4 tes pustaka, 4 tes proses MCP, 3 tes repositori dan 3 tes Suwayomi. |
 | `cargo fmt --all -- --check` | Lulus. |
 | `cargo clippy --locked --offline --all-targets -- -D warnings` | Lulus, tanpa peringatan. |
 | `cargo build --release --locked --offline` | Kedua executable macOS arm64 berhasil dibuat. |
@@ -19,11 +19,17 @@ Pengujian lokal pada 25 Desember 2026 memakai macOS Apple Silicon, rustc 1.100.0
 | `(cd dist && shasum -a 256 -c *.sha256)` | Ketiga checksum sesuai. |
 | `codesign --verify --deep --strict --verbose=2 "dist/Mihon Desktop.app"` | Tanda tangan ad hoc valid. |
 | `plutil -lint "dist/Mihon Desktop.app/Contents/Info.plist"` | OK. |
-| `python3 /private/tmp/mihon-ui-check/verify_both.py` | Pengujian sementara menjalankan .app lokal dan hasil ekstraksi ZIP dengan CBZ tiga halaman. MCP menyimpan progres halaman 2 saat jendela aktif. Riwayat dan data tersimpan sama. |
+| `python3 /private/tmp/mihon-ui-check/verify_v03.py` | Pengujian sementara menjalankan .app lokal dan hasil ekstraksi ZIP dengan CBZ tiga halaman. MCP menyimpan progres halaman 2 saat jendela aktif. Riwayat dan data tersimpan sama. |
 
 Suwayomi v2.4.2373 menerima APK uji, memuat sumber berbahasa Indonesia dan mengembalikan hasil pencarian. Tes mengunduh tiga gambar dari loopback, membuka CBZ saat server berhenti, lalu memeriksa progres halaman 2 setelah server dimulai lagi. Sesudah APK dilepas, halaman 3 tetap bisa dibaca. Pengujian antarmuka mencakup pembatalan pemasangan setelah drag-and-drop, tombol daftar bab dan kembalinya pembaca ke tab Ekstensi.
 
-Pengujian awal aplikasi lokal gagal dengan `SIGKILL (Code Signature Invalid)`. Skrip kini mengganti executable dengan berkas baru saat mengemas ulang. Kedua salinan aplikasi berhasil dijalankan setelah perbaikan. Fixture dan skrip di /private/tmp khusus pengujian lokal. Tes setara untuk logika pembaca serta pertukaran pesan ada di src/ui/tests.rs dan tests/mcp.rs.
+Pada versi 0.2.0 pengujian awal aplikasi lokal gagal dengan `SIGKILL (Code Signature Invalid)`. Skrip kini mengganti executable dengan berkas baru saat mengemas ulang. Kedua salinan aplikasi berhasil dijalankan setelah perbaikan. Fixture dan skrip di /private/tmp khusus pengujian lokal. Tes setara untuk logika pembaca serta pertukaran pesan ada di src/ui/tests.rs dan tests/mcp.rs.
+
+## Repositori ekstensi
+
+Suwayomi menerima indeks uji `index.min.json` melalui API GraphQL. Repositori lokal hanya berisi APK dari source proyek. Tes memastikan daftar paket tidak memicu pemasangan dan alamat repositori yang berubah membatalkan tindakan. Versi 1.4.1 berhasil dipasang dan diperbarui ke 1.4.2. Setelah server dimulai ulang, repositori tetap ada. Sesudah repositori dihapus, ekstensi 1.4.2 masih terpasang.
+
+Tes egui memeriksa tombol Repositori di jendela minimum, filter nama, paket, bahasa dan pembaruan. Klik Pasang lalu Batal mempertahankan daftar tanpa menjalankan pemasangan.
 
 ## Batas bukti
 

@@ -18,3 +18,7 @@ cd "$out"
 "$AAPT2" link res.zip -I "$ANDROID_JAR" --manifest "$src/AndroidManifest.xml" -o demo.apk
 zip -q demo.apk classes.dex
 unzip -tq demo.apk
+sed -e 's/versionCode="1"/versionCode="2"/' -e 's/versionName="1.4.1"/versionName="1.4.2"/' "$src/AndroidManifest.xml" > AndroidManifest.xml
+"$AAPT2" link res.zip -I "$ANDROID_JAR" --manifest AndroidManifest.xml -o update.apk
+zip -q update.apk classes.dex
+unzip -tq update.apk

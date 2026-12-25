@@ -12,7 +12,10 @@ export AAPT2="/lokasi/aapt2"
 sh tests/android-fixture/build.sh
 export MIHON_TEST_APK="$PWD/target/android-fixture/demo.apk"
 export MIHON_TEST_ARCHIVE="/lokasi/arsip-resmi-suwayomi.tar.gz"
-cargo test --locked --test suwayomi -- --include-ignored
+cargo test --locked --test suwayomi --test repository -- --include-ignored
 ```
 
 Tes memverifikasi pemasangan server, pemasangan APK, pencarian, pengunduhan, pembacaan offline, pemulihan sesi lokal, progres yang tersimpan dan pelepasan APK. Tes rutin `cargo test --locked` hanya memakai server tiruan dan tidak memerlukan perangkat Android atau Java.
+
+
+Skrip membangun dua APK dari sumber yang sama, `demo.apk` versi 1.4.1 dan `update.apk` versi 1.4.2. Tes repositori membuat indeks sementara di loopback, menguji konfirmasi terhadap perubahan sumber, memasang dan memperbarui paket, lalu memeriksa penyimpanan repositori setelah server dimulai ulang. Tes ini juga memeriksa bahwa penghapusan repositori mempertahankan paket terpasang.
