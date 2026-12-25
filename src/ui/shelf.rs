@@ -47,12 +47,7 @@ impl AppState {
             r.min + vec2(30., 39.),
             vec2((width * 0.48).min(370.), 177.),
         )));
-        box_ui.label(
-            RichText::new("MIHON    /    DESKTOP")
-                .size(12.)
-                .color(CORAL)
-                .strong(),
-        );
+        box_ui.label(RichText::new("HORUST").size(12.).color(CORAL).strong());
         box_ui.label(
             RichText::new("Mulai koleksimu")
                 .size(31.)

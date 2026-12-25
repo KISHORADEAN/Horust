@@ -20,7 +20,7 @@ mac = args.platform == "macos"
 linux = args.platform == "linux"
 suffix = ".exe" if args.platform == "windows" else ""
 arch = "universal" if mac and args.intel else ("arm64" if mac else "x64")
-name = f"MihonDesktop-{version}-{args.platform}-{arch}"
+name = f"Horust-{version}-{args.platform}-{arch}"
 out = Path("dist")
 out.mkdir(exist_ok=True)
 package = out / (name + (".tar.gz" if linux else ".zip"))
@@ -48,22 +48,22 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
         shutil.copyfile(doc, root / doc)
     binaries = root
     if mac:
-        app = root / "Mihon Desktop.app"
+        app = root / "Horust.app"
         contents = app / "Contents"
         binaries = contents / "MacOS"
         binaries.mkdir(parents=True)
         resources = contents / "Resources"
         resources.mkdir()
-        shutil.copyfile("assets/Mihon.icns", resources / "Mihon.icns")
-        info = dict(CFBundleIdentifier="community.mihon.desktop",
-                    CFBundleName="Mihon Desktop", CFBundleDisplayName="Mihon Desktop",
-                    CFBundleExecutable="mihon-desktop", CFBundleIconFile="Mihon",
+        shutil.copyfile("assets/Horust.icns", resources / "Horust.icns")
+        info = dict(CFBundleIdentifier="community.horust.desktop",
+                    CFBundleName="Horust", CFBundleDisplayName="Horust",
+                    CFBundleExecutable="horust", CFBundleIconFile="Horust",
                     CFBundlePackageType="APPL", CFBundleShortVersionString=version,
                     CFBundleVersion=version, NSHighResolutionCapable=True,
                     LSMinimumSystemVersion="11.0",
                     LSApplicationCategoryType="public.app-category.books")
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-    for program in ["mihon-desktop", "mihon-mcp"]:
+    for program in ["horust", "horust-mcp"]:
         source = args.binaries / (program + suffix)
         target = binaries / source.name
         if mac and args.intel:
@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
             shutil.copy2(source, target)
         target.chmod(0o755)
     if mac:
-        run("codesign", "--force", "--sign", "-", binaries / "mihon-mcp")
+        run("codesign", "--force", "--sign", "-", binaries / "horust-mcp")
         run("codesign", "--force", "--sign", "-", app)
         run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
         # Also keep a launchable copy outside the distributable archive.

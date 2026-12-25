@@ -242,9 +242,9 @@ fn copied_mcp_config_pins_the_absolute_library_directory() {
             _ => None,
         })
         .unwrap();
-    let tool = &config["mcpServers"]["mihon"];
+    let tool = &config["mcpServers"]["horust"];
     assert_eq!(tool["args"][0], "--read-only");
-    let exported = PathBuf::from(tool["env"]["MIHON_DESKTOP_HOME"].as_str().unwrap());
+    let exported = PathBuf::from(tool["env"]["HORUST_HOME"].as_str().unwrap());
     assert!(exported.is_absolute());
     assert_eq!(
         exported.canonicalize().unwrap(),
@@ -255,7 +255,7 @@ fn copied_mcp_config_pins_the_absolute_library_directory() {
 #[test]
 fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
     use extensions::Response;
-    use mihon_desktop::suwayomi::{Client, Results};
+    use horust::suwayomi::{Client, Results};
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("app");
     let store = Store::open(home.clone()).unwrap();
@@ -333,7 +333,7 @@ fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
 
 #[test]
 fn connected_desktop_offers_repository_browsing_without_installing() {
-    use mihon_desktop::suwayomi::Client;
+    use horust::suwayomi::Client;
     let home = tempfile::tempdir().unwrap();
     let ctx = Context::default();
     let store = Store::open(home.path().into()).unwrap();
@@ -354,7 +354,7 @@ fn connected_desktop_offers_repository_browsing_without_installing() {
 
 #[test]
 fn repository_package_click_requires_confirmation_and_cancel_keeps_selection() {
-    use mihon_desktop::suwayomi::Client;
+    use horust::suwayomi::Client;
     let home = tempfile::tempdir().unwrap();
     let ctx = Context::default();
     let store = Store::open(home.path().into()).unwrap();

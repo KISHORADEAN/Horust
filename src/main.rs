@@ -5,7 +5,7 @@ mod navigation;
 mod ui;
 
 use eframe::egui;
-use mihon_desktop::{Store, home};
+use horust::{Store, home};
 
 fn main() -> eframe::Result {
     let icon = egui::IconData {
@@ -22,7 +22,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     let result = eframe::run_native(
-        "Mihon Desktop",
+        "Horust",
         options,
         Box::new(|cc| {
             let folder = home()?;
@@ -32,7 +32,7 @@ fn main() -> eframe::Result {
     );
     if let Err(error) = &result {
         rfd::MessageDialog::new()
-            .set_title("Mihon Desktop")
+            .set_title("Horust")
             .set_description(error.to_string())
             .set_level(rfd::MessageLevel::Error)
             .show();

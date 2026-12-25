@@ -1,5 +1,5 @@
 use super::*;
-use mihon_desktop::suwayomi::repository::{Catalog, Package, Repository, repository_index};
+use horust::suwayomi::repository::{Catalog, Package, Repository, repository_index};
 
 #[derive(Default)]
 pub(super) struct View {

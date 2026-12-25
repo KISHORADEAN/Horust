@@ -1,5 +1,5 @@
 use anyhow::Result;
-use mihon_desktop::{
+use horust::{
     Store,
     suwayomi::{Client, Local, Progress, runtime},
 };
@@ -94,8 +94,8 @@ fn real_android_extension_to_offline_reader() -> Result<()> {
     let home = root.path();
     let store = Store::open(home.into())?;
     let progress = Progress::default();
-    let apk = PathBuf::from(std::env::var("MIHON_TEST_APK")?);
-    let archive = PathBuf::from(std::env::var("MIHON_TEST_ARCHIVE")?);
+    let apk = PathBuf::from(std::env::var("HORUST_TEST_APK")?);
+    let archive = PathBuf::from(std::env::var("HORUST_TEST_ARCHIVE")?);
     runtime::install_archive(home, &archive, &progress)?;
     let server = Local::start(home)?;
     let api = server.client.clone();

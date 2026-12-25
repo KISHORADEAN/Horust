@@ -1,23 +1,23 @@
-# Menghubungkan asisten ke Mihon Desktop
+# Menghubungkan asisten ke Horust
 
-Impor komik dari aplikasi desktop. Server `mihon-mcp` memakai pustaka pengguna yang sama. Klien MCP menjalankan proses ini lewat stdio. Server tidak membuka port jaringan.
+Impor komik dari aplikasi desktop. Server `horust-mcp` memakai pustaka pengguna yang sama. Klien MCP menjalankan proses ini lewat stdio. Server tidak membuka port jaringan.
 
 ## Konfigurasi
 
-Contoh untuk klien yang memakai `mcpServers`. Ganti `command` dengan jalur absolut ke program yang sudah dibangun atau diekstrak. Di Windows gunakan jalur seperti `C:/Aplikasi/MihonDesktop/mihon-mcp.exe`.
+Contoh untuk klien yang memakai `mcpServers`. Ganti `command` dengan jalur absolut ke program yang sudah dibangun atau diekstrak. Di Windows gunakan jalur seperti `C:/Aplikasi/Horust/horust-mcp.exe`.
 
 ```json
 {
   "mcpServers": {
-    "mihon": {
-      "command": "/opt/mihon/mihon-mcp",
+    "horust": {
+      "command": "/opt/horust/horust-mcp",
       "args": ["--read-only"]
     }
   }
 }
 ```
 
-Mulai ulang klien. Minta asisten mencari judul atau menampilkan tiga bab terakhir. Jika pustaka kosong, periksa akun pengguna dan direktori data. Jika aplikasi memakai `MIHON_DESKTOP_HOME`, tambahkan `"env": {"MIHON_DESKTOP_HOME": "/jalur/ke/data"}` di dalam objek `mihon`. Gunakan direktori metadata yang sama dengan aplikasi.
+Mulai ulang klien. Minta asisten mencari judul atau menampilkan tiga bab terakhir. Jika pustaka kosong, periksa akun pengguna dan direktori data. Jika aplikasi memakai `HORUST_HOME`, tambahkan `"env": {"HORUST_HOME": "/jalur/ke/data"}` di dalam objek `horust`. Gunakan direktori metadata yang sama dengan aplikasi.
 
 Mode `--read-only` hanya menyediakan tiga alat pertama. Untuk mengizinkan perubahan, gunakan `"args": []`. Aktifkan persetujuan per panggilan di klien jika tersedia. Klien dapat meneruskan judul, metadata dan riwayat baca ke penyedia AI. Perlakukan isi metadata komik sebagai data yang tidak tepercaya. Alat tidak menerima jalur berkas, mengirim gambar, menghapus seri, atau mengakses katalog daring.
 
@@ -38,7 +38,7 @@ Parameter bertanda `?` bersifat opsional. `query` dan `category` berupa teks. St
 
 ## Contoh sesi stdio
 
-Jalankan `mihon-mcp` tanpa opsi untuk mencoba perubahan. Kirim satu objek JSON per baris. Tunggu jawaban inisialisasi sebelum mengirim notifikasi. Ganti ID contoh dengan ID dari jawaban sebelumnya. Baris terakhir menyimpan halaman 1.
+Jalankan `horust-mcp` tanpa opsi untuk mencoba perubahan. Kirim satu objek JSON per baris. Tunggu jawaban inisialisasi sebelum mengirim notifikasi. Ganti ID contoh dengan ID dari jawaban sebelumnya. Baris terakhir menyimpan halaman 1.
 
 ```jsonl
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"contoh","version":"1"}}}

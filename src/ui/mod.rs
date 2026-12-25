@@ -9,7 +9,7 @@ use crate::navigation::{Mode, resume, turn};
 use anyhow::{Context as _, Result};
 use cache::{Cache, Key as ImageKey};
 use eframe::egui::*;
-use mihon_desktop::{Chapter, Library, Report, Series, Store, opds};
+use horust::{Chapter, Library, Report, Series, Store, opds};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -134,15 +134,15 @@ impl App {
             inner.import(ctx, vec![path], false);
         }
         #[cfg(debug_assertions)]
-        if std::env::var_os("MIHON_TEST_SCREENSHOT").is_some()
-            && std::env::var("MIHON_TEST_TAB").as_deref() == Ok("extensions")
+        if std::env::var_os("HORUST_TEST_SCREENSHOT").is_some()
+            && std::env::var("HORUST_TEST_TAB").as_deref() == Ok("extensions")
         {
             inner.go(Tab::Extensions);
         }
         Ok(Self {
             inner,
             #[cfg(debug_assertions)]
-            capture: std::env::var_os("MIHON_TEST_SCREENSHOT").map(|p| (p, 0)),
+            capture: std::env::var_os("HORUST_TEST_SCREENSHOT").map(|p| (p, 0)),
         })
     }
 }
@@ -307,7 +307,7 @@ impl AppState {
                     ui.add_space(4.);
                     let (rect, _) = ui.allocate_exact_size(vec2(36., 36.), Sense::hover());
                     logo(ui.painter(), rect);
-                    ui.label(RichText::new("Mihon").size(24.).strong());
+                    ui.label(RichText::new("Horust").size(24.).strong());
                 });
                 ui.add_space(28.);
                 for (tab, label, symbol) in TABS {

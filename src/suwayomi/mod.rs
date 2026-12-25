@@ -205,7 +205,7 @@ impl Client {
             "Manifest atau kode Android tidak ditemukan"
         );
         let hash = sha256(&apk);
-        let boundary = format!("mihon-{}", &hash[..32]);
+        let boundary = format!("horust-{}", &hash[..32]);
         let mut body=format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ext-{}.apk\"\r\nContent-Type: application/vnd.android.package-archive\r\n\r\n",&hash[..24]).into_bytes();
         body.extend_from_slice(&apk);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());

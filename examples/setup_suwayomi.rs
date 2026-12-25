@@ -1,5 +1,5 @@
 //! Optional command line setup, equivalent to the install buttons on the Extensions tab.
-use mihon_desktop::{
+use horust::{
     home,
     suwayomi::{Progress, runtime},
 };

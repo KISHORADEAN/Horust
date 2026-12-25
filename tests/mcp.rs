@@ -10,12 +10,12 @@ fn request(id: u32, method: &str, params: Value) -> Value {
 }
 
 fn exchange(home: &Path, read_only: bool, version: &str, requests: &[Value]) -> Vec<Value> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_mihon-mcp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_horust-mcp"));
     if read_only {
         command.arg("--read-only");
     }
     let mut child = command
-        .env("MIHON_DESKTOP_HOME", home)
+        .env("HORUST_HOME", home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -130,7 +130,7 @@ fn library_edits_persist_across_processes_without_exposing_paths() -> anyhow::Re
     for n in 1..=2 {
         image::GrayImage::new(2, 2).save(path.join(format!("{n}.png")))?;
     }
-    let store = mihon_desktop::Store::open(temp.path().to_owned())?;
+    let store = horust::Store::open(temp.path().to_owned())?;
     store.import(path.parent().unwrap())?;
     let series = &store.snapshot()?.series[0];
     let s = series.id;

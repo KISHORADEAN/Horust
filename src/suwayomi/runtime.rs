@@ -176,7 +176,7 @@ server.systemTrayEnabled=false
 server.webUIEnabled=false
 server.kcefEnabled=false
 server.authMode="BASIC_AUTH"
-server.authUsername="mihon"
+server.authUsername="horust"
 server.authPassword="{secret}""#
         )?;
         config.persist_noclobber(&conf)?;
@@ -221,7 +221,7 @@ impl Local {
         let log = File::create(data.join("server.log"))?;
         let socket = TcpListener::bind("127.0.0.1:0")?;
         let port = socket.local_addr()?.port();
-        let mut client = Client::new(&format!("http://127.0.0.1:{port}"), "mihon", &secret)?;
+        let mut client = Client::new(&format!("http://127.0.0.1:{port}"), "horust", &secret)?;
         client.namespace = "managed".into();
         let mut command = Command::new(java(&root(home)));
         #[cfg(windows)]
@@ -235,7 +235,7 @@ impl Local {
             "ip=127.0.0.1".into(),
             format!("port={port}"),
             "authMode=BASIC_AUTH".into(),
-            "authUsername=mihon".into(),
+            "authUsername=horust".into(),
             "webUIEnabled=false".into(),
             "kcefEnabled=false".into(),
             "initialOpenInBrowserEnabled=false".into(),

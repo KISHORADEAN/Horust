@@ -1,5 +1,5 @@
 use anyhow::Result;
-use mihon_desktop::suwayomi::{Client, Local, Progress, repository::validate_url, runtime};
+use horust::suwayomi::{Client, Local, Progress, repository::validate_url, runtime};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -61,10 +61,10 @@ fn graphql_errors_cannot_turn_into_empty_catalogs() -> Result<()> {
 fn repository_installs_and_upgrades_only_the_confirmed_package() -> Result<()> {
     let home = tempfile::tempdir()?;
     let progress = Progress::default();
-    let apk = PathBuf::from(std::env::var("MIHON_TEST_APK")?);
+    let apk = PathBuf::from(std::env::var("HORUST_TEST_APK")?);
     let initial = fs::read(&apk)?;
     let updated = fs::read(apk.with_file_name("update.apk"))?;
-    let archive = PathBuf::from(std::env::var("MIHON_TEST_ARCHIVE")?);
+    let archive = PathBuf::from(std::env::var("HORUST_TEST_ARCHIVE")?);
     runtime::install_archive(home.path(), &archive, &progress)?;
     let server = Local::start(home.path())?;
     let api = &server.client;
@@ -218,7 +218,7 @@ fn github_page_sends_keiyoushi_index_to_suwayomi() -> Result<()> {
 
 #[test]
 fn github_page_resolution_preserves_other_indexes_and_rejects_ambiguous_links() {
-    use mihon_desktop::suwayomi::repository::repository_index;
+    use horust::suwayomi::repository::repository_index;
     let index = "https://github.com/keiyoushi/extensions/raw/repo/index.pb";
     for page in [
         index,

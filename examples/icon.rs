@@ -3,7 +3,7 @@
 mod icon;
 
 fn main() -> anyhow::Result<()> {
-    let dir = std::path::PathBuf::from("target/Mihon.iconset");
+    let dir = std::path::PathBuf::from("target/Horust.iconset");
     std::fs::create_dir_all(&dir)?;
     for size in [16, 32, 128, 256, 512] {
         for (suffix, scale) in [("", 1), ("@2x", 2)] {

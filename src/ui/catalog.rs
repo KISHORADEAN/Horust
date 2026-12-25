@@ -124,26 +124,26 @@ impl AppState {
                 ui.label(RichText::new("Server MCP").size(18.).strong());
                 note(ui,"Klien MCP menjalankan server lokal lewat stdio. Salin konfigurasi baca saja untuk klien yang memakai mcpServers.");
                 if let Ok(exe)=std::env::current_exe(){
-                    let path=exe.with_file_name(format!("mihon-mcp{}",std::env::consts::EXE_SUFFIX));
+                    let path=exe.with_file_name(format!("horust-mcp{}",std::env::consts::EXE_SUFFIX));
                     let config = serde_json::json!({
-                        "mcpServers": {"mihon": {
+                        "mcpServers": {"horust": {
                             "command": path,
                             "args": ["--read-only"],
-                            "env": {"MIHON_DESKTOP_HOME": self.home}
+                            "env": {"HORUST_HOME": self.home}
                         }}
                     });
                     if ui.button("Salin konfigurasi MCP").clicked(){
                         ui.ctx().copy_text(serde_json::to_string_pretty(&config).unwrap());
                         self.notify("Konfigurasi disalin.");
                     }
-                    if !path.exists(){ui.colored_label(accent(ui),"Executable mihon-mcp belum tersedia di samping aplikasi.");}
+                    if !path.exists(){ui.colored_label(accent(ui),"Executable horust-mcp belum tersedia di samping aplikasi.");}
                 }
                 note(ui,"Hapus --read-only dari argumen untuk mengizinkan perubahan progres, penanda, favorit, dan kategori.");
             });
             ui.add_space(8.);
             ui.label("Lokasi data");
             ui.label(self.home.display().to_string());
-            note(ui,"Mihon Desktop adalah edisi komunitas independen. Gunakan menu Ekstensi untuk memasang APK melalui Suwayomi.");
+            note(ui,"Horust adalah edisi komunitas independen. Gunakan menu Ekstensi untuk memasang APK melalui Suwayomi.");
         });
     }
 }

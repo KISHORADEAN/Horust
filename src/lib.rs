@@ -5,8 +5,8 @@ pub use library::*;
 use std::path::PathBuf;
 
 pub fn home() -> anyhow::Result<PathBuf> {
-    std::env::var_os("MIHON_DESKTOP_HOME")
+    std::env::var_os("HORUST_HOME")
         .map(PathBuf::from)
-        .or_else(|| dirs::data_local_dir().map(|p| p.join("MihonDesktop")))
+        .or_else(|| dirs::data_local_dir().map(|p| p.join("Horust")))
         .ok_or_else(|| anyhow::anyhow!("Direktori data tidak tersedia"))
 }

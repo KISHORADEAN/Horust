@@ -1,6 +1,6 @@
 mod repository;
 use super::*;
-use mihon_desktop::suwayomi::{
+use horust::suwayomi::{
     Client, Extension, Local, Manga, Progress, RemoteChapter, Results, Source, runtime,
 };
 
@@ -43,10 +43,7 @@ pub(super) enum Response {
     Connected(Client, Vec<Source>),
     Sources(Vec<Source>, &'static str),
     Packages(Vec<Extension>),
-    Repositories(
-        mihon_desktop::suwayomi::repository::Catalog,
-        Option<&'static str>,
-    ),
+    Repositories(horust::suwayomi::repository::Catalog, Option<&'static str>),
     Results(String, u32, Results),
     Chapters(Manga, Vec<RemoteChapter>),
     Open(u64),

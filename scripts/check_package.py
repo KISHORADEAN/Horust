@@ -41,11 +41,11 @@ def check_mcp(binary, home):
     for args, count in [([], 8), (["--read-only"], 3)]:
         response = subprocess.run(
             [str(binary), *args], input="".join(json.dumps(m) + "\n" for m in messages),
-            env={**os.environ, "MIHON_DESKTOP_HOME": str(home)}, text=True,
+            env={**os.environ, "HORUST_HOME": str(home)}, text=True,
             capture_output=True, timeout=15, check=True,
         )
         hello, catalog, library = map(json.loads, response.stdout.splitlines())
-        require(hello["result"]["serverInfo"]["name"] == "mihon-mcp", "Wrong server name")
+        require(hello["result"]["serverInfo"]["name"] == "horust-mcp", "Wrong server name")
         require(len(catalog["result"]["tools"]) == count, "Unexpected tool count")
         require(library["result"]["structuredContent"]["series"] == [], "Unexpected library contents")
 
@@ -57,7 +57,7 @@ def check(package):
     host = {"Darwin": "macos", "Windows": "windows", "Linux": "linux"}.get(platform.system())
     ext = ".exe" if target == "windows" else ""
     with tempfile.TemporaryDirectory() as temp:
-        for name in ("mihon-desktop", "mihon-mcp"):
+        for name in ("horust", "horust-mcp"):
             filename = name + ext
             if target == "linux":
                 with tarfile.open(package) as tar:
@@ -71,7 +71,7 @@ def check(package):
                         require((member.external_attr >> 16) & 0o111, "Missing executable bit")
                     payload = archive.read(member)
             check_architecture(target, payload)
-            if host == target and name == "mihon-mcp":
+            if host == target and name == "horust-mcp":
                 exe = Path(temp) / filename
                 exe.write_bytes(payload)
                 exe.chmod(0o755)
@@ -81,7 +81,7 @@ def check(package):
 
 if __name__ == "__main__":
     packages = [Path(p) for p in sys.argv[1:]] or sorted(
-        Path(str(p).removesuffix(".sha256")) for p in Path("dist").glob("MihonDesktop-*.sha256")
+        Path(str(p).removesuffix(".sha256")) for p in Path("dist").glob("Horust-*.sha256")
     )
     require(packages, "No packaged binaries found")
     for item in packages:

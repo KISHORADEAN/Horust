@@ -1,7 +1,7 @@
 use eframe::egui::{
     ColorImage, Context, Image, Rect, TextureHandle, TextureOptions, Ui, Vec2, vec2,
 };
-use mihon_desktop::{Chapter, Series};
+use horust::{Chapter, Series};
 use std::{
     collections::{HashMap, HashSet},
     sync::{

@@ -10,8 +10,8 @@ export ECJ="/lokasi/ecj.jar"
 export ANDROID_JAR="/lokasi/android.jar"
 export AAPT2="/lokasi/aapt2"
 sh tests/android-fixture/build.sh
-export MIHON_TEST_APK="$PWD/target/android-fixture/demo.apk"
-export MIHON_TEST_ARCHIVE="/lokasi/arsip-resmi-suwayomi.tar.gz"
+export HORUST_TEST_APK="$PWD/target/android-fixture/demo.apk"
+export HORUST_TEST_ARCHIVE="/lokasi/arsip-resmi-suwayomi.tar.gz"
 cargo test --locked --test suwayomi --test repository -- --include-ignored
 ```
 

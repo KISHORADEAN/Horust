@@ -84,7 +84,7 @@ fn tools(read_only: bool) -> Vec<Value> {
     tools
 }
 
-use mihon_desktop::{Chapter, Series, Store};
+use horust::{Chapter, Series, Store};
 
 // Validate the same subset of JSON Schema used in the catalog.
 fn valid(args: &Value, schema: &Value) -> bool {
@@ -244,7 +244,7 @@ fn handle(store: &Store, line: &[u8], catalog: &[Value], initialized: &mut bool)
                 VERSIONS[0]
             };
             json!({"protocolVersion":version,"capabilities":{"tools":{}},
-            "serverInfo":{"name":"mihon-mcp","version":env!("CARGO_PKG_VERSION")}})
+            "serverInfo":{"name":"horust-mcp","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
         _ if !*initialized => return Some(error(id, -32002, "Initialize first")),
@@ -281,10 +281,9 @@ fn main() -> anyhow::Result<()> {
     let read_only = match std::env::args_os().skip(1).collect::<Vec<_>>().as_slice() {
         [] => false,
         [arg] if arg == "--read-only" => true,
-        _ => anyhow::bail!("Usage: mihon-mcp [--read-only]"),
+        _ => anyhow::bail!("Usage: horust-mcp [--read-only]"),
     };
-    let store =
-        Store::open(mihon_desktop::home()?).map_err(|_| anyhow::anyhow!("Cannot open library"))?;
+    let store = Store::open(horust::home()?).map_err(|_| anyhow::anyhow!("Cannot open library"))?;
     let catalog = tools(read_only);
     let mut initialized = false;
     let mut input = io::stdin().lock();

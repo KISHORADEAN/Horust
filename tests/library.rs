@@ -1,6 +1,6 @@
 use anyhow::Result;
+use horust::Store;
 use image::GrayImage;
-use mihon_desktop::Store;
 use std::{
     fs::{self, File},
     io::Write,

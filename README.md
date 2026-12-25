@@ -1,10 +1,10 @@
-# Mihon Desktop 0.3.1
+# Horust 0.3.1
 
 Edisi komunitas untuk membaca komik di Windows, Linux, dan macOS. Antarmuka dan server MCP ditulis dalam Rust. Proyek ini independen dari [Mihon untuk Android](https://github.com/mihonapp/mihon).
 
 ## Mulai membaca
 
-1. Ekstrak seluruh paket ke satu folder. Windows menggunakan `mihon-desktop.exe`, Linux menggunakan `./mihon-desktop`, dan macOS menggunakan `Mihon Desktop.app`. Paket macOS bersifat universal dan ditandatangani secara ad hoc. Belum ada notarization Apple atau tanda tangan penerbit Windows.
+1. Ekstrak seluruh paket ke satu folder. Windows menggunakan `horust.exe`, Linux menggunakan `./horust`, dan macOS menggunakan `Horust.app`. Paket macOS bersifat universal dan ditandatangani secara ad hoc. Belum ada notarization Apple atau tanda tangan penerbit Windows.
 2. Seret CBZ, ZIP, atau folder seri ke jendela. Pilih **Impor koleksi** jika satu folder berisi beberapa seri. Gambar yang didukung meliputi JPEG, PNG, WebP, GIF dan BMP. Untuk gambar animasi, pembaca menampilkan bingkai pertama.
 3. Klik sampul untuk memilih bab, menyimpan kategori, atau menambahkan favorit. Nomor pada sampul menunjukkan jumlah bab yang belum selesai. Klik **Pindai ulang** untuk menemukan bab baru pada seri yang sudah diimpor.
 4. Buka **Katalog** untuk memasukkan URL feed OPDS 1.2 milikmu. Jelajahi subkatalog dan unduh arsip ke pustaka. Login Basic memerlukan HTTPS atau localhost. Kredensial hanya berada di memori selama sesi. Klik **Putuskan** untuk membersihkannya.
@@ -70,7 +70,7 @@ Mode kiri ke kanan, kanan ke kiri, dan webtoon tersedia dari pembaca atau **Peng
 
 Di **Pengaturan**, pilih **Salin konfigurasi MCP**. Tempel JSON pada klien yang mendukung `mcpServers`. Klien menjalankan server melalui [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Tidak ada port yang perlu dibuka. Konfigurasi awal mengaktifkan tiga alat baca. Hapus argumen `--read-only` untuk memakai kedelapan alat, termasuk perubahan progres. Lihat [contoh panggilan dan parameter](docs/MCP.md).
 
-Aplikasi dan server menyimpan pustaka di direktori data lokal akun yang sama. Lokasi aktif ditampilkan di **Pengaturan**. Variabel `MIHON_DESKTOP_HOME` bisa mengganti direktori ini. Folder berisi `library.json`, `library.lock`, `settings.json` dan subfolder `downloads` bila ada unduhan. Tutup kedua program sebelum menyalin data untuk cadangan. Sertakan komik asli secara terpisah. Jalur berkas dalam pustaka bersifat absolut.
+Aplikasi dan server menyimpan pustaka di direktori data lokal akun yang sama. Lokasi aktif ditampilkan di **Pengaturan**. Variabel `HORUST_HOME` bisa mengganti direktori ini. Folder berisi `library.json`, `library.lock`, `settings.json` dan subfolder `downloads` bila ada unduhan. Tutup kedua program sebelum menyalin data untuk cadangan. Sertakan komik asli secara terpisah. Jalur berkas dalam pustaka bersifat absolut.
 
 ## Batas versi ini
 
@@ -84,7 +84,7 @@ Pakai Rust stable beserta Cargo dan linker native sistem. Windows memakai toolch
 
 ```sh
 cargo build --locked --release
-cargo run --locked --release --bin mihon-desktop
+cargo run --locked --release --bin horust
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
@@ -113,4 +113,4 @@ ZIG=/jalur/absolut/zig ./scripts/cross.sh
 python3 scripts/check_package.py
 ```
 
-Pemeriksaan mencakup checksum paket, format executable, arsitektur, dan uji MCP jika OS paket sama dengan OS host. Untuk memperbarui ikon Mac di source, jalankan `cargo run --example icon` lalu `iconutil -c icns target/Mihon.iconset -o assets/Mihon.icns`.
+Pemeriksaan mencakup checksum paket, format executable, arsitektur, dan uji MCP jika OS paket sama dengan OS host. Untuk memperbarui ikon Mac di source, jalankan `cargo run --example icon` lalu `iconutil -c icns target/Horust.iconset -o assets/Horust.icns`.
