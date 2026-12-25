@@ -424,22 +424,27 @@ impl eframe::App for App {
             if *frame == 16 {
                 ctx.send_viewport_cmd(ViewportCommand::Screenshot(Default::default()));
             }
-            ctx.input(|i| {
-                for event in &i.events {
-                    if let Event::Screenshot { image, .. } = event {
-                        let raw: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
-                        image::save_buffer(
-                            &*path,
-                            &raw,
-                            image.width() as u32,
-                            image.height() as u32,
-                            image::ColorType::Rgba8,
-                        )
-                        .unwrap();
-                        ctx.send_viewport_cmd(ViewportCommand::Close);
-                    }
-                }
+            let screenshot = ctx.input(|i| {
+                i.events.iter().find_map(|event| match event {
+                    Event::Screenshot { image, .. } => Some(image.clone()),
+                    _ => None,
+                })
             });
+            if let Some(image) = screenshot {
+                let raw: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+                image::save_buffer(
+                    &*path,
+                    &raw,
+                    image.width() as u32,
+                    image.height() as u32,
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
