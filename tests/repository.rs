@@ -34,22 +34,9 @@ fn graphql_errors_cannot_turn_into_empty_catalogs() -> Result<()> {
     let client = Client::new(&format!("http://{}/sub", listener.local_addr()?), "a", "b")?;
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut lines = BufReader::new(&stream);
-        let mut head = String::new();
-        while !head.ends_with("\r\n\r\n") {
-            assert!(lines.read_line(&mut head).unwrap() > 0);
-        }
+        let (head, _) = read_request(&stream);
         assert!(head.starts_with("POST /sub/api/graphql "));
         assert!(head.to_lowercase().contains("authorization: basic ytpi"));
-        let body_size: usize = head
-            .lines()
-            .find_map(|line| {
-                let (k, v) = line.split_once(':')?;
-                k.eq_ignore_ascii_case("content-length")
-                    .then(|| v.trim().parse().unwrap())
-            })
-            .unwrap();
-        lines.read_exact(&mut vec![0; body_size]).unwrap();
         let body = r#"{"data":{"result":{"extensions":[],"extensionStores":[]}},"errors":[{"message":"not allowed"}]}"#;
         write!(
             stream,
@@ -97,15 +84,25 @@ fn repository_installs_and_upgrades_only_the_confirmed_package() -> Result<()> {
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
             };
+            // On BSD systems accepted sockets may inherit the listener's nonblocking mode.
+            // Wait for the request before deciding whether the path exists.
+            stream.set_nonblocking(false).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(3)))
                 .unwrap();
             let mut reader = BufReader::new(&stream);
             let mut req = String::new();
             while !req.ends_with("\r\n\r\n") {
-                if reader.read_line(&mut req).unwrap_or(0) == 0 {
+                if reader
+                    .read_line(&mut req)
+                    .expect("read fixture HTTP headers")
+                    == 0
+                {
                     break;
                 }
+            }
+            if req.is_empty() {
+                continue;
             }
             assert!(!req.to_lowercase().contains("authorization:"));
             let version = if publish.load(Ordering::Relaxed) {
@@ -128,7 +125,8 @@ fn repository_installs_and_upgrades_only_the_confirmed_package() -> Result<()> {
                 "/index.min.json" => ("application/json", index.as_bytes()),
                 "/apk/demo-v1.4.1.apk" => ("application/vnd.android.package-archive", &initial),
                 "/apk/demo-v1.4.2.apk" => ("application/vnd.android.package-archive", &updated),
-                _ => {
+                unexpected => {
+                    eprintln!("Unexpected test repository path {unexpected:?}");
                     let _ = write!(
                         stream,
                         "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
@@ -172,4 +170,80 @@ fn repository_installs_and_upgrades_only_the_confirmed_package() -> Result<()> {
     stop.store(true, Ordering::Relaxed);
     fixture.join().unwrap();
     Ok(())
+}
+
+fn read_request(stream: &std::net::TcpStream) -> (String, serde_json::Value) {
+    let mut lines = BufReader::new(stream);
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        assert!(lines.read_line(&mut head).unwrap() > 0);
+    }
+    let size = head
+        .lines()
+        .find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().unwrap())
+        })
+        .unwrap();
+    let mut body = vec![0; size];
+    lines.read_exact(&mut body).unwrap();
+    (head, serde_json::from_slice(&body).unwrap())
+}
+
+#[test]
+fn github_page_sends_keiyoushi_index_to_suwayomi() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let client = Client::new(&format!("http://{}", listener.local_addr()?), "", "")?;
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let (_, req) = read_request(&stream);
+        let body = r#"{"data":{"result":{"extensionStore":{"indexUrl":"https://github.com/keiyoushi/extensions/raw/repo/index.pb"}}}}"#;
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        req
+    });
+    client.add_repository("https://github.com/keiyoushi/extensions")?;
+    let payload = server.join().unwrap();
+    assert_eq!(
+        payload["variables"]["url"],
+        "https://github.com/keiyoushi/extensions/raw/repo/index.pb"
+    );
+    Ok(())
+}
+
+#[test]
+fn github_page_resolution_preserves_other_indexes_and_rejects_ambiguous_links() {
+    use mihon_desktop::suwayomi::repository::repository_index;
+    let index = "https://github.com/keiyoushi/extensions/raw/repo/index.pb";
+    for page in [
+        index,
+        "  https://GitHub.com/Keiyoushi/Extensions/  ",
+        "https://github.com/keiyoushi/extensions.git",
+        "https://github.com/keiyoushi/extensions/tree/repo",
+        "https://github.com/keiyoushi/extensions/blob/repo/index.pb",
+    ] {
+        assert_eq!(repository_index(page).unwrap(), index);
+    }
+    for direct in [
+        "https://github.com/other/repo/raw/main/index.pb",
+        "https://example.org/index.min.json",
+        "https://github.com.example.org/keiyoushi/extensions",
+        "http://localhost:1234/repo.json",
+    ] {
+        assert_eq!(repository_index(direct).unwrap(), direct);
+    }
+    for invalid in [
+        "https://github.com/other/repo",
+        "https://github.com/keiyoushi/extensions-source",
+        "https://github.com/keiyoushi/extensions?token=secret",
+        "https://user:pw@github.com/keiyoushi/extensions",
+        "http://github.com/keiyoushi/extensions",
+    ] {
+        assert!(repository_index(invalid).is_err(), "{invalid}");
+    }
 }

@@ -50,12 +50,41 @@ impl Package {
 }
 
 pub fn validate_url(address: &str) -> Result<()> {
+    parse_address(address).map(|_| ())
+}
+
+fn parse_address(address: &str) -> Result<Url> {
     let url = Url::parse(address).context("Alamat repositori tidak valid")?;
     ensure!(
         super::valid_address(&url) && !address.contains(['\r', '\n', '\t']),
         "Gunakan HTTPS atau HTTP lokal tanpa login, parameter atau fragmen"
     );
-    Ok(())
+    Ok(url)
+}
+
+/// Resolve only known landing pages. Never infer a branch or fetch arbitrary HTML.
+pub fn repository_index(input: &str) -> Result<&str> {
+    const KEIYOUSHI: &str = "https://github.com/keiyoushi/extensions/raw/repo/index.pb";
+    let address = input.trim();
+    let url = parse_address(address)?;
+    if matches!(url.host_str(), Some("github.com" | "www.github.com")) && url.port().is_none() {
+        let path = url.path().trim_end_matches('/').to_ascii_lowercase();
+        if matches!(
+            path.as_str(),
+            "/keiyoushi/extensions"
+                | "/keiyoushi/extensions.git"
+                | "/keiyoushi/extensions/tree/repo"
+                | "/keiyoushi/extensions/blob/repo/index.pb"
+        ) {
+            return Ok(KEIYOUSHI);
+        }
+        let kind = path.split('/').nth(3);
+        ensure!(
+            !matches!(kind, None | Some("tree" | "blob")),
+            "Tautan ini membuka halaman GitHub. Tempel URL indeks resmi dari README repositori."
+        );
+    }
+    Ok(address)
 }
 
 const FIELDS: &str =
@@ -131,7 +160,7 @@ impl Client {
     }
 
     pub fn add_repository(&self, address: &str) -> Result<()> {
-        validate_url(address)?;
+        let address = repository_index(address)?;
         let reply: Value = self.graph(
             "mutation($url: String!) {
             result: addExtensionStore(input: {indexUrl: $url}) { extensionStore { indexUrl } }

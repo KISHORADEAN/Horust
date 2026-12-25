@@ -1,4 +1,4 @@
-# Mihon Desktop 0.3.0
+# Mihon Desktop 0.3.1
 
 Edisi komunitas untuk membaca komik di Windows, Linux, dan macOS. Antarmuka dan server MCP ditulis dalam Rust. Proyek ini independen dari [Mihon untuk Android](https://github.com/mihonapp/mihon).
 
@@ -32,10 +32,12 @@ Sampul dan ComicInfo.xml opsional. Aplikasi membaca arsip tanpa mengekstrak ke d
 ## Ekstensi Android
 
 1. Buka **Ekstensi → Unduh dan mulai**. Aplikasi mengambil paket [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) dari GitHub sekali, memeriksa SHA-256, lalu mengekstrak Java dan server. Jika arsip resmi sudah ada, gunakan **Pilih arsip resmi**. Pada sesi berikutnya pilih **Mulai lokal**.
-2. Pilih **Repositori** dan tempel alamat indeks dari penerbit tepercaya. Misalnya alamat yang diakhiri `/index.min.json` atau `/repo.json`. Klik **Tambah**, periksa tujuan, lalu konfirmasi. Gunakan **Kelola** untuk menambahkan alamat lain atau menghapus repositori. Menghapus repositori mempertahankan ekstensi terpasang.
+2. Pilih **Repositori** dan tempel alamat indeks dari penerbit tepercaya. Indeks bisa memakai `index.pb`, `index.min.json`, atau `repo.json`. Klik **Tambah**, periksa tujuan, lalu konfirmasi. Gunakan **Kelola** untuk menambahkan alamat lain atau menghapus repositori. Menghapus repositori mempertahankan ekstensi terpasang.
 3. Cari nama ekstensi atau nama paket. Pilih bahasa, misalnya **ID**. Klik **Pasang** lalu periksa nama paket, repositori dan alamat berkas sebelum mengonfirmasi. Untuk APK yang sudah kamu miliki, pilih **Pasang APK** atau seret satu file ke jendela.
 4. Pilih sumber dan klik **Populer**, atau masukkan judul lalu klik **Cari**. Buka **Daftar bab → Unduh & baca**. Aplikasi memeriksa gambar dan menyimpan bab lengkap di `downloads/suwayomi` sebagai CBZ. Bab tetap tersedia di **Pustaka** dan MCP setelah server dihentikan. Batas per bab 5.000 halaman dan 512 MiB. Progres baca disimpan di desktop.
 5. Buka **Repositori → Pembaruan** untuk menyaring paket dengan versi baru. Klik **Perbarui** dan konfirmasi. Gunakan **Terpasang → Lepas** untuk mencopot ekstensi di server. Unduhan desktop tetap ada. **Hentikan** menutup server lokal. Menutup aplikasi secara normal juga menghentikannya.
+
+**Keiyoushi** memakai [indeks resmi](https://github.com/keiyoushi/extensions/raw/repo/index.pb). Sejak versi 0.3.1, menempelkan `https://github.com/keiyoushi/extensions` akan menampilkan alamat indeks tersebut sebelum konfirmasi. Jika repositori sudah terdaftar, klik **Muat ulang**. Untuk repositori GitHub lain, salin URL indeks dari README penerbit.
 
 **Ekstensi menjalankan kode dengan izin akun server.** Gunakan hanya repositori dan berkas dari penerbit yang kamu percaya. Tidak ada repositori atau APK bawaan. Aplikasi meminta konfirmasi untuk setiap pemasangan dan pembaruan. Suwayomi dapat memilih berkas JAR saat penerbit menyediakannya. Konfirmasi menampilkan alamat yang dilaporkan server. Aplikasi tidak memverifikasi identitas penerbit.
 

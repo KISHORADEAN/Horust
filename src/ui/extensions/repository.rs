@@ -1,5 +1,5 @@
 use super::*;
-use mihon_desktop::suwayomi::repository::{Catalog, Package, Repository, validate_url};
+use mihon_desktop::suwayomi::repository::{Catalog, Package, Repository, repository_index};
 
 #[derive(Default)]
 pub(super) struct View {
@@ -156,22 +156,38 @@ impl View {
                     ui.add(
                         TextEdit::singleline(&mut self.address)
                             .desired_width((ui.available_width() - 126.).max(140.))
-                            .hint_text("https://contoh.org/index.min.json"),
+                            .hint_text("https://contoh.org/index.pb"),
                     );
                     let url = self.address.trim();
-                    let valid = if url.is_empty() {
-                        false
-                    } else if catalog.extension_stores.iter().any(|s| s.index_url == url) {
-                        hint = "Alamat ini sudah terdaftar.".into();
-                        false
-                    } else if let Err(error) = validate_url(url) {
-                        hint = error.to_string();
-                        false
-                    } else {
-                        true
+                    let target = match repository_index(url) {
+                        Ok(index)
+                            if catalog
+                                .extension_stores
+                                .iter()
+                                .any(|s| s.index_url == index) =>
+                        {
+                            hint = "Alamat ini sudah terdaftar.".into();
+                            None
+                        }
+                        Ok(index) => {
+                            if index != url {
+                                hint = format!("Indeks Keiyoushi yang akan dipakai — {index}");
+                            }
+                            Some(index)
+                        }
+                        Err(error) => {
+                            if !url.is_empty() {
+                                hint = error.to_string();
+                            }
+                            None
+                        }
                     };
-                    if ui.add_enabled(valid, primary("Tambah")).clicked() {
-                        edit = Some(Edit::Add(url.into()));
+                    if ui
+                        .add_enabled(target.is_some(), primary("Tambah"))
+                        .clicked()
+                        && let Some(index) = target
+                    {
+                        edit = Some(Edit::Add(index.into()));
                     }
                 });
                 note(ui, hint);
@@ -302,6 +318,47 @@ fn filter<'a>(items: &'a [Package], term: &str, lang: &str, updates: bool) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn github_page_shows_resolved_index_and_detects_duplicate() {
+        let ctx = Context::default();
+        let index = "https://github.com/keiyoushi/extensions/raw/repo/index.pb";
+        let mut view = View {
+            catalog: Some(Catalog {
+                extension_stores: vec![],
+                extensions: vec![],
+            }),
+            address: "https://github.com/keiyoushi/extensions/".into(),
+            manage: true,
+            ..Default::default()
+        };
+        let draw = |view: &mut View| {
+            let output = ctx.run(RawInput::default(), |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    view.show(ui, &mut None);
+                });
+            });
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert!(draw(&mut view).contains(index));
+        view.catalog
+            .as_mut()
+            .unwrap()
+            .extension_stores
+            .push(Repository {
+                name: "Keiyoushi".into(),
+                index_url: index.into(),
+            });
+        assert!(draw(&mut view).contains("sudah terdaftar"));
+    }
+
     #[test]
     fn package_filters_combine_language_text_and_update_status() {
         let sample = Package {
