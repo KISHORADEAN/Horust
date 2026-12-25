@@ -1,5 +1,5 @@
 //! Shared library for the desktop reader and the local MCP server.
-mod scan;
+pub(crate) mod scan;
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -50,7 +50,7 @@ pub struct Report {
 
 #[derive(Clone, Debug)]
 pub struct Store {
-    home: PathBuf,
+    pub(crate) home: PathBuf,
 }
 
 impl Store {

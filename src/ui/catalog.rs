@@ -143,7 +143,7 @@ impl AppState {
             ui.add_space(8.);
             ui.label("Lokasi data");
             ui.label(self.home.display().to_string());
-            note(ui,"Mihon Desktop adalah edisi komunitas independen. Ekstensi APK memerlukan Android.");
+            note(ui,"Mihon Desktop adalah edisi komunitas independen. Gunakan menu Ekstensi untuk memasang APK melalui Suwayomi.");
         });
     }
 }

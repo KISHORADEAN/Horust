@@ -6,7 +6,7 @@ use std::{
 };
 use zip::ZipArchive;
 
-const MAX_IMAGE: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_IMAGE: u64 = 64 * 1024 * 1024;
 const MAX_XML: u64 = 1024 * 1024;
 const MAX_ENTRIES: usize = 50_000;
 
@@ -103,7 +103,7 @@ fn bounded(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn decode(bytes: Vec<u8>) -> Result<DynamicImage> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<DynamicImage> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(32_768);
     limits.max_image_height = Some(65_536);
@@ -283,7 +283,9 @@ impl Series {
     pub fn cover(&self) -> Result<DynamicImage> {
         let mut index = Index::open(&self.path)?;
         if let Some(cover) = index.cover.take()
-            && let Ok(image) = index.read(cover, MAX_IMAGE).and_then(decode)
+            && let Ok(image) = index
+                .read(cover, MAX_IMAGE)
+                .and_then(|bytes| decode(&bytes))
         {
             return Ok(image);
         }
@@ -306,6 +308,6 @@ impl Chapter {
             .get(page - 1)
             .context("Halaman tidak ditemukan")?
             .clone();
-        decode(index.read(file, MAX_IMAGE)?)
+        decode(&index.read(file, MAX_IMAGE)?)
     }
 }

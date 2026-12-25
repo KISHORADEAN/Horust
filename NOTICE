@@ -6,3 +6,8 @@ Copyright © 2015 Javier Tomás
 Copyright © 2024 Mihon Open Source Project
 Licensed under the Apache License, Version 2.0.
 The desktop name identifies compatibility goals. No Android artwork or APKs are bundled.
+
+Optional Suwayomi Server integration
+https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373
+Suwayomi contributors, Mozilla Public License 2.0.
+The app downloads the official release separately when requested.

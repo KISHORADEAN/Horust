@@ -251,3 +251,82 @@ fn copied_mcp_config_pins_the_absolute_library_directory() {
         dir.path().canonicalize().unwrap()
     );
 }
+
+#[test]
+fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
+    use extensions::Response;
+    use mihon_desktop::suwayomi::{Client, Results};
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("app");
+    let store = Store::open(home.clone()).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    let api = Client::new("http://127.0.0.1:1", "", "").unwrap();
+    let sources = serde_json::from_str(r#"[{"id":"1","name":"Uji","lang":"id"}]"#).unwrap();
+    app.receive_extension(&ctx, Response::Connected(api, sources));
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(850., 590.))),
+        dropped_files: vec![DroppedFile {
+            path: Some(dir.path().join("test.apk")),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let output = ctx.run(input, |ctx| app.render(ctx));
+    assert_eq!(app.tab, Tab::Extensions);
+    assert!(app.work.is_none());
+    let cancel = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.text() == "Batal" => Some(t.visual_bounding_rect().center()),
+            _ => None,
+        })
+        .expect("confirmation missing");
+    for pressed in [true, false] {
+        frame(
+            &ctx,
+            &mut app,
+            vec![
+                Event::PointerMoved(cancel),
+                Event::PointerButton {
+                    pos: cancel,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    assert!(app.work.is_none());
+    let list:Results=serde_json::from_str(r#"{"mangaList":[{"id":12,"title":"Judul","sourceId":"1","url":"/tes"}],"hasNextPage":false}"#).unwrap();
+    let manga = list.manga_list[0].clone();
+    app.receive_extension(&ctx, Response::Results("".into(), 1, list));
+    let visible = |app: &mut AppState, name: &str| {
+        let output = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(850., 590.))),
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+        assert!(output.shapes.iter().any(|s|matches!(&s.shape,Shape::Text(t) if t.galley.text()==name && s.clip_rect.contains(t.visual_bounding_rect().center()))),"missing {name}");
+    };
+    visible(&mut app, "Daftar bab");
+    let chapters = serde_json::from_str(
+        r#"[{"id":1,"name":"Bab","index":1,"pageCount":1,"mangaId":12,"url":"/1"}]"#,
+    )
+    .unwrap();
+    app.receive_extension(&ctx, Response::Chapters(manga, chapters));
+    visible(&mut app, "Unduh & baca");
+    let book = dir.path().join("Judul");
+    fs::create_dir(&book).unwrap();
+    image::RgbImage::new(8, 8).save(book.join("1.png")).unwrap();
+    store.import(&book).unwrap();
+    let id = store.snapshot().unwrap().series[0].chapters[0].id;
+    app.receive_extension(&ctx, Response::Open(id));
+    until_page(&ctx, &mut app, 1);
+    frame(&ctx, &mut app, press(Key::Escape));
+    assert!(app.reader.is_none());
+    visible(&mut app, "Unduh & baca");
+}

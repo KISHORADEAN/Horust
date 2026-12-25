@@ -1,4 +1,4 @@
-# Mihon Desktop 0.1.0
+# Mihon Desktop 0.2.0
 
 Edisi komunitas untuk membaca komik di Windows, Linux, dan macOS. Antarmuka dan server MCP ditulis dalam Rust. Proyek ini independen dari [Mihon untuk Android](https://github.com/mihonapp/mihon).
 
@@ -29,6 +29,19 @@ Komik/
 
 Sampul dan ComicInfo.xml opsional. Aplikasi membaca arsip tanpa mengekstrak ke disk. File asli tetap di tempatnya. Mengeluarkan seri menghapus catatan seri dan progresnya dari pustaka. Jangan memindahkan file sumber jika ingin mempertahankan ID saat memindai ulang.
 
+## Ekstensi Android
+
+1. Buka **Ekstensi → Unduh dan mulai**. Aplikasi mengambil paket [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) dari GitHub sekali, memeriksa SHA-256, lalu mengekstrak Java dan server. Jika arsip resmi sudah ada, gunakan **Pilih arsip resmi**. Pada sesi berikutnya pilih **Mulai lokal**.
+2. Pilih **Pasang APK** atau seret satu berkas `.apk` ekstensi Mihon/Tachiyomi ke jendela. Periksa nama berkas dan tujuan sebelum mengonfirmasi. **APK menjalankan kode dengan izin akun server. Gunakan hanya berkas dari penerbit yang kamu percaya.** Tidak ada APK atau repositori bawaan.
+3. Pilih sumber dan klik **Populer**, atau masukkan judul lalu klik **Cari**. Buka **Daftar bab → Unduh & baca**. Aplikasi memeriksa gambar dan menyimpan bab lengkap di `downloads/suwayomi` sebagai CBZ. Bab tetap tersedia di **Pustaka** dan MCP setelah server dihentikan. Batas per bab 5.000 halaman dan 512 MiB. Progres baca disimpan di desktop.
+4. Gunakan **Terpasang → Lepas** untuk mencopot ekstensi di server. Unduhan desktop tetap ada. **Hentikan** menutup server lokal. Menutup aplikasi secara normal juga menghentikannya.
+
+Server lokal hanya mendengarkan di `127.0.0.1` pada port sementara. Kredensial acak, basis data, APK terpasang dan log berada di subfolder privat `suwayomi-data` dalam direktori data aplikasi. Simpan folder ini dengan aman. Berkas pendukung ada di `suwayomi-runtime-v2.4.2373`. Jika diperlukan, pemasangan manual dari source memakai `cargo run --locked --example setup_suwayomi -- /jalur/ke/arsip`.
+
+Untuk server sendiri, masukkan alamat dasar seperti `http://127.0.0.1:4567` atau `https://komik.example.org` tanpa `/api/v1`. Mendukung akses tanpa login atau Basic, dengan HTTP terbatas ke loopback. **Putuskan** menghapus sesi desktop dan membiarkan server tersebut berjalan. Pemasangan dan pelepasan ekstensi memengaruhi seluruh pengguna server tersebut.
+
+Kompatibilitas mengikuti [API ekstensi Suwayomi](https://github.com/Suwayomi/Suwayomi-Server/blob/v2.4.2373/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/PackageTools.kt) versi 1.3–1.6. Fitur khusus Android, WebView, login interaktif dan pengaturan khusus sumber dapat membuat sebagian ekstensi tidak berfungsi. Mode lokal menonaktifkan WebView. MCP hanya mengakses pustaka desktop dan tidak dapat memasang APK.
+
 ## Kontrol
 
 | Aksi | Tombol |
@@ -55,7 +68,7 @@ Aplikasi dan server menyimpan pustaka di direktori data lokal akun yang sama. Lo
 ## Batas versi ini
 
 - Dukungan berkas lokal terbatas pada folder gambar serta CBZ/ZIP tanpa sandi. Belum mendukung RAR/CBR, 7z, EPUB, tracker atau cadangan Android.
-- Ekstensi APK bergantung pada Android. Sumber daring desktop menggunakan [OPDS 1.2](https://specs.opds.io/opds-1.2). Katalog mendukung tautan satu origin tanpa pengalihan dan arsip CBZ/ZIP hingga 512 MiB. Pencarian katalog menyaring halaman yang sedang dibuka.
+- Menu Katalog menggunakan [OPDS 1.2](https://specs.opds.io/opds-1.2). Katalog mendukung tautan satu origin tanpa pengalihan dan arsip CBZ/ZIP hingga 512 MiB. Pencarian katalog menyaring halaman yang sedang dibuka.
 - Pembaca memuat satu halaman hingga 64 MiB terkompresi. Halaman webtoon panjang dibagi menjadi beberapa tekstur. Citra di atas 32 megapiksel atau lebih lebar dari batas GPU dapat diperkecil. Bab besar dapat membutuhkan waktu lebih lama untuk dipindai.
 
 ## Build dari source
@@ -70,7 +83,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-Tes OPDS membuka server sementara di loopback. Kedua executable berada dalam `target/release`. Untuk membuat paket di OS tujuan gunakan Python 3.11+ dan salah satu perintah berikut.
+Tes OPDS dan Suwayomi membuka server sementara di loopback. Panduan uji APK asli buatan sendiri ada dalam `tests/android-fixture/README.md` di source. Kedua executable berada dalam `target/release`. Untuk membuat paket di OS tujuan gunakan Python 3.11+ dan salah satu perintah berikut.
 
 ```sh
 python3 scripts/package.py linux

@@ -1,5 +1,6 @@
 pub mod library;
 pub mod opds;
+pub mod suwayomi;
 pub use library::*;
 use std::path::PathBuf;
 

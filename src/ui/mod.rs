@@ -1,5 +1,6 @@
 mod cache;
 mod catalog;
+mod extensions;
 mod reader;
 mod shelf;
 mod style;
@@ -26,14 +27,16 @@ enum Tab {
     History,
     Updates,
     Catalog,
+    Extensions,
     Settings,
 }
-const TABS: [(Tab, &str, Icon); 6] = [
+const TABS: [(Tab, &str, Icon); 7] = [
     (Tab::Shelf, "Pustaka", Icon::Books),
     (Tab::Favorite, "Favorit", Icon::Heart),
     (Tab::History, "Riwayat", Icon::Clock),
     (Tab::Updates, "Pembaruan", Icon::New),
     (Tab::Catalog, "Katalog", Icon::Globe),
+    (Tab::Extensions, "Ekstensi", Icon::Stack),
     (Tab::Settings, "Pengaturan", Icon::Settings),
 ];
 
@@ -58,6 +61,7 @@ struct Catalog {
 enum Completed {
     Library(Report),
     Catalog(String, Vec<opds::Entry>),
+    Extensions(Box<extensions::Response>),
 }
 type Work = mpsc::Receiver<Result<Completed>>;
 
@@ -77,6 +81,7 @@ struct AppState {
     images: Cache,
     reader: Option<reader::Reader>,
     catalog: Catalog,
+    extensions: extensions::State,
     work: Option<Work>,
     message: Option<(String, Instant)>,
     last_check: Instant,
@@ -115,6 +120,7 @@ impl App {
             images: Cache::new(ctx),
             reader: None,
             catalog: Catalog::default(),
+            extensions: extensions::State::default(),
             work: None,
             message: None,
             last_check: Instant::now(),
@@ -126,6 +132,12 @@ impl App {
             .filter(|p| p.exists())
         {
             inner.import(ctx, vec![path], false);
+        }
+        #[cfg(debug_assertions)]
+        if std::env::var_os("MIHON_TEST_SCREENSHOT").is_some()
+            && std::env::var("MIHON_TEST_TAB").as_deref() == Ok("extensions")
+        {
+            inner.go(Tab::Extensions);
         }
         Ok(Self {
             inner,
@@ -200,6 +212,10 @@ impl AppState {
         self.images.poll(ctx);
         if self.last_check.elapsed() > Duration::from_secs(1) {
             self.last_check = Instant::now();
+            if self.work.is_none() && self.extensions.local.as_mut().is_some_and(|s| s.stopped()) {
+                self.extensions = extensions::State::default();
+                self.notify("Suwayomi berhenti. Periksa suwayomi-data/server.log.");
+            }
             if self.modified != self.modified_at() {
                 self.refresh();
             }
@@ -214,7 +230,14 @@ impl AppState {
                 }
             };
             self.work = None;
+            if self.extensions.progress.take().is_some()
+                && result.is_err()
+                && self.extensions.client.is_none()
+            {
+                self.extensions.local.take();
+            }
             match result {
+                Ok(Completed::Extensions(response)) => self.receive_extension(ctx, *response),
                 Ok(Completed::Catalog(url, entries)) => {
                     self.catalog.stack.push(url);
                     self.catalog.entries = entries;
@@ -363,7 +386,19 @@ impl AppState {
                     .collect::<Vec<_>>()
             });
             if !paths.is_empty() {
-                self.import(ctx, paths, false);
+                if paths.iter().any(|p| {
+                    p.extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("apk"))
+                }) {
+                    if paths.len() == 1 && self.work.is_none() {
+                        self.go(Tab::Extensions);
+                        self.extensions.select_apk(paths[0].clone());
+                    } else {
+                        self.notify("Seret satu APK setelah proses lain selesai.");
+                    }
+                } else {
+                    self.import(ctx, paths, false);
+                }
             }
             self.sidebar(ctx);
             CentralPanel::default()
@@ -379,6 +414,8 @@ impl AppState {
                         .and_then(|id| data.series.iter().find(|s| s.id == id));
                     if let Some(s) = current {
                         self.show_detail(ui, s);
+                    } else if self.tab == Tab::Extensions {
+                        self.show_extensions(ui);
                     } else if self.tab == Tab::Catalog {
                         self.show_catalog(ui);
                     } else if self.tab == Tab::Settings {
@@ -397,7 +434,19 @@ impl AppState {
                         ui.horizontal(|ui| {
                             if self.work.is_some() {
                                 ui.spinner();
-                                ui.label("Sedang memproses…");
+                                if let Some(progress) = &self.extensions.progress {
+                                    let text = progress.message();
+                                    if !text.is_empty() {
+                                        ui.label(text);
+                                        if ui.small_button("Batalkan").clicked() {
+                                            progress.cancel();
+                                        }
+                                    } else {
+                                        ui.label("Menghubungi Suwayomi…");
+                                    }
+                                } else {
+                                    ui.label("Sedang memproses…");
+                                }
                             }
                             if let Some((message, when)) = &self.message {
                                 ui.add_sized([430., 24.], Label::new(message).truncate())

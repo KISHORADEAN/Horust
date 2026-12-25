@@ -30,6 +30,16 @@ def run(*cmd):
     subprocess.run(cmd, check=True)
 
 
+def replace_signed_file(source, target):
+    # Overwriting a signed executable in place can leave macOS using the previous
+    # signature for that inode. Publish each file with a fresh identity.
+    with tempfile.TemporaryDirectory(dir=Path(target).parent) as stage:
+        staged = Path(stage) / Path(target).name
+        shutil.copy2(source, staged)
+        staged.replace(target)
+    return target
+
+
 with tempfile.TemporaryDirectory(dir=out) as temp:
     root = Path(temp) / name
     root.mkdir()
@@ -69,7 +79,7 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
         run("codesign", "--force", "--sign", "-", app)
         run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
         # Also keep a launchable copy outside the distributable archive.
-        shutil.copytree(app, out / app.name, dirs_exist_ok=True)
+        shutil.copytree(app, out / app.name, dirs_exist_ok=True, copy_function=replace_signed_file)
     if linux:
         with tarfile.open(package, "w:gz") as archive:
             archive.add(root, arcname=name)
