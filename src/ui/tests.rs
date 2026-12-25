@@ -102,3 +102,152 @@ fn a_corrupt_page_does_not_advance_progress() {
     }
     panic!("Expected image error");
 }
+
+#[test]
+fn tall_page_retains_width_across_texture_boundaries() {
+    let dir = tempfile::tempdir().unwrap();
+    image::RgbImage::new(80, 8200)
+        .save(dir.path().join("1.png"))
+        .unwrap();
+    let chapter = Chapter {
+        path: dir.path().to_owned(),
+        pages: 1,
+        ..Default::default()
+    };
+    let ctx = Context::default();
+    let mut cache = Cache::new(&ctx);
+    for _ in 0..200 {
+        let mut loaded = false;
+        let output = ctx.run(
+            RawInput {
+                max_texture_side: Some(2048),
+                ..Default::default()
+            },
+            |ctx| {
+                cache.poll(ctx);
+                if let Some(result) = cache.page(&chapter, 1) {
+                    let page = result.unwrap();
+                    assert_eq!(page.size_vec2(), vec2(80., 8200.));
+                    loaded = true;
+                }
+            },
+        );
+        if loaded {
+            let sizes: Vec<_> = output
+                .textures_delta
+                .set
+                .iter()
+                .filter(|(id, _)| *id != TextureId::default())
+                .map(|(_, delta)| delta.image.size())
+                .collect();
+            assert_eq!(
+                sizes,
+                [[80, 2048], [80, 2048], [80, 2048], [80, 2048], [80, 8]]
+            );
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("Page never loaded");
+}
+
+#[test]
+fn failed_save_retries_after_backoff_without_turning_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let book = dir.path().join("book");
+    fs::create_dir(&book).unwrap();
+    image::RgbImage::new(15, 25)
+        .save(book.join("1.png"))
+        .unwrap();
+    store.import(&book).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home.clone()).unwrap().inner;
+    let data = app.data.clone();
+    let s = &data.series[0];
+    app.open_chapter(s, &s.chapters[0]);
+    let library = home.join("library.json");
+    let backup = fs::read(&library).unwrap();
+    fs::write(&library, b"invalid").unwrap();
+    for _ in 0..100 {
+        frame(&ctx, &mut app, vec![]);
+        if app.message.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(app.message.as_ref().unwrap().0.contains("Progres gagal"));
+    fs::write(library, backup).unwrap();
+    frame(&ctx, &mut app, vec![]);
+    assert_eq!(store.snapshot().unwrap().series[0].chapters[0].page, 0);
+    let later = ctx.input(|i| i.time) + 3.;
+    let _ = ctx.run(
+        RawInput {
+            time: Some(later),
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    );
+    assert_eq!(store.snapshot().unwrap().series[0].chapters[0].page, 1);
+}
+
+#[test]
+fn copied_mcp_config_pins_the_absolute_library_directory() {
+    let dir = tempfile::tempdir_in(".").unwrap();
+    let home = PathBuf::from(dir.path().file_name().unwrap());
+    let store = Store::open(home.clone()).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store, home).unwrap().inner;
+    app.go(Tab::Settings);
+    let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 900.)));
+    let output = ctx.run(
+        RawInput {
+            screen_rect,
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    );
+    let pos = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            Shape::Text(text) if text.galley.text() == "Salin konfigurasi MCP" => {
+                Some(text.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .unwrap();
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let events = vec![Event::PointerMoved(pos), button(true), button(false)];
+    let output = ctx.run(
+        RawInput {
+            screen_rect,
+            events,
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    );
+    let config: serde_json::Value = output
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|cmd| match cmd {
+            OutputCommand::CopyText(text) => Some(serde_json::from_str(text).unwrap()),
+            _ => None,
+        })
+        .unwrap();
+    let tool = &config["mcpServers"]["mihon"];
+    assert_eq!(tool["args"][0], "--read-only");
+    let exported = PathBuf::from(tool["env"]["MIHON_DESKTOP_HOME"].as_str().unwrap());
+    assert!(exported.is_absolute());
+    assert_eq!(
+        exported.canonicalize().unwrap(),
+        dir.path().canonicalize().unwrap()
+    );
+}

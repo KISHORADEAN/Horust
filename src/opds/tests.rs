@@ -193,3 +193,40 @@ fn zip_acquisition_imports_as_readable_chapter() {
     assert_eq!(chapter.pages, 1);
     assert_eq!(chapter.image(1).unwrap().width(), 2);
 }
+
+#[test]
+fn same_title_from_different_urls_downloads_separately() {
+    let dir = tempfile::tempdir().unwrap();
+    for id in 1..=2 {
+        let (url, server) = serve("200 OK", comic());
+        let url = format!("{url}?id={id}");
+        let entry = Entry {
+            title: "Volume 1".into(),
+            url,
+            download: true,
+        };
+        let path = download(&entry, None, dir.path()).unwrap();
+        server.join().unwrap();
+        assert!(
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains("Volume 1")
+        );
+    }
+    assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+}
+
+#[test]
+fn long_unicode_titles_fit_one_filename() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _server) = serve("200 OK", comic());
+    let entry = Entry {
+        title: "𠀀".repeat(80),
+        url,
+        download: true,
+    };
+    let path = download(&entry, None, dir.path()).unwrap();
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert!(name.len() <= 255 && name.contains('𠀀'));
+}

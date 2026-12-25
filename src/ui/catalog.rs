@@ -125,9 +125,13 @@ impl AppState {
                 note(ui,"Klien MCP menjalankan server lokal lewat stdio. Salin konfigurasi baca saja untuk klien yang memakai mcpServers.");
                 if let Ok(exe)=std::env::current_exe(){
                     let path=exe.with_file_name(format!("mihon-mcp{}",std::env::consts::EXE_SUFFIX));
-                    let mut tool=serde_json::json!({"command":path,"args":["--read-only"]});
-                    if std::env::var_os("MIHON_DESKTOP_HOME").is_some(){tool["env"]=serde_json::json!({"MIHON_DESKTOP_HOME":self.home});}
-                    let config=serde_json::json!({"mcpServers":{"mihon":tool}});
+                    let config = serde_json::json!({
+                        "mcpServers": {"mihon": {
+                            "command": path,
+                            "args": ["--read-only"],
+                            "env": {"MIHON_DESKTOP_HOME": self.home}
+                        }}
+                    });
                     if ui.button("Salin konfigurasi MCP").clicked(){
                         ui.ctx().copy_text(serde_json::to_string_pretty(&config).unwrap());
                         self.notify("Konfigurasi disalin.");

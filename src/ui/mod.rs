@@ -91,6 +91,7 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &Context, store: Store, home: PathBuf) -> Result<Self> {
+        let home = std::path::absolute(home)?;
         let data = Arc::new(store.snapshot()?);
         let prefs: Prefs = fs::read(home.join("settings.json"))
             .ok()

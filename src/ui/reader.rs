@@ -1,10 +1,13 @@
 use super::*;
 
+const SAVE_RETRY: Duration = Duration::from_secs(2);
+
 pub(super) struct Reader {
     series: u64,
     chapter: u64,
     page: usize,
     saved: usize,
+    retry_at: f64,
     zoom: f32,
     // Distance in points from the top of the current webtoon page.
     offset: f32,
@@ -23,6 +26,7 @@ impl Reader {
         self.chapter = c.id;
         self.seek(c.page.clamp(1, c.pages));
         self.saved = 0;
+        self.retry_at = 0.;
     }
 }
 
@@ -34,6 +38,7 @@ impl AppState {
             chapter: c.id,
             page: c.page.clamp(1, c.pages),
             saved: 0,
+            retry_at: 0.,
             zoom: 1.,
             offset: 0.,
             wheel: 0.,
@@ -246,7 +251,7 @@ impl AppState {
                                     image_size.max(area.size()),
                                     Sense::hover(),
                                 );
-                                Image::new(&tex).paint_at(
+                                tex.paint_at(
                                     ui,
                                     Rect::from_center_size(space.center(), image_size),
                                 );
@@ -255,7 +260,8 @@ impl AppState {
                     }
                 }
             });
-        if shown && r.page != r.saved {
+        let now = ctx.input(|i| i.time);
+        if shown && r.page != r.saved && now >= r.retry_at {
             match self.store.update_progress(c.id, r.page) {
                 Ok(()) => {
                     self.refresh();
@@ -263,7 +269,8 @@ impl AppState {
                 }
                 Err(e) => {
                     self.notify(format!("Progres gagal disimpan. {e}"));
-                    r.saved = r.page;
+                    r.retry_at = now + SAVE_RETRY.as_secs_f64();
+                    ctx.request_repaint_after(SAVE_RETRY);
                 }
             }
         }
@@ -345,7 +352,7 @@ impl AppState {
                 break;
             };
             let size = vec2(width, width / tex.aspect_ratio());
-            Image::new(&tex).paint_at(
+            tex.paint_at(
                 ui,
                 Rect::from_min_size(pos2(area.center().x - width * 0.5, y), size),
             );

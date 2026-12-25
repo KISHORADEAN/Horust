@@ -239,7 +239,7 @@ pub fn download(entry: &Entry, auth: Auth<'_>, dir: &Path) -> Result<PathBuf> {
     let name: String = entry
         .title
         .chars()
-        .take(60)
+        .take(56) // Up to 224 UTF-8 bytes plus 30 for prefix, URL key and extension.
         .map(|c| {
             if c.is_alphanumeric() || " -_".contains(c) {
                 c
@@ -249,7 +249,11 @@ pub fn download(entry: &Entry, auth: Auth<'_>, dir: &Path) -> Result<PathBuf> {
         })
         .collect();
     fs::create_dir_all(dir)?;
-    let path = dir.join(format!("OPDS - {}.cbz", name.trim()));
+    // FNV-1a gives the normalized acquisition URL a stable, compact filename key.
+    let key = url.as_str().bytes().fold(0xcbf29ce484222325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    });
+    let path = dir.join(format!("OPDS - {} [{key:016x}].cbz", name.trim()));
     ensure!(!path.try_exists()?, "Komik sudah diunduh");
     let mut file = Builder::new().suffix(".cbz").tempfile_in(dir)?;
     let mut reader = request(&url, auth, 300)?
