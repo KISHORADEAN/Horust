@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod icon;
 mod navigation;
 mod ui;
 
@@ -7,25 +8,11 @@ use eframe::egui;
 use mihon_desktop::{Store, home};
 
 fn main() -> eframe::Result {
-    let mut icon = egui::IconData {
+    let icon = egui::IconData {
         width: 64,
         height: 64,
-        rgba: Vec::with_capacity(64 * 64 * 4),
+        rgba: icon::render(64).into_raw(),
     };
-    for y in 0i32..64 {
-        for x in 0i32..64 {
-            let dx = (x - 32).abs();
-            let ink = (3..=22).contains(&dx) && (22 - dx / 3..52 - dx / 3).contains(&y);
-            let transparent = (dx - 20).max(0).pow(2) + ((y - 32).abs() - 20).max(0).pow(2) > 144;
-            icon.rgba.extend_from_slice(if transparent {
-                &[0, 0, 0, 0]
-            } else if ink {
-                &[37, 21, 24, 255]
-            } else {
-                &[255, 126, 96, 255]
-            });
-        }
-    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1150., 760.])

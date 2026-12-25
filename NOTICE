@@ -1,0 +1,8 @@
+Mihon Desktop Community Edition
+Independent Rust implementation. No affiliation with the Android project.
+
+Design and file layout reference: https://github.com/mihonapp/mihon
+Copyright © 2015 Javier Tomás
+Copyright © 2024 Mihon Open Source Project
+Licensed under the Apache License, Version 2.0.
+The desktop name identifies compatibility goals. No Android artwork or APKs are bundled.
