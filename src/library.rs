@@ -1,4 +1,5 @@
 //! Shared library for the desktop reader and the local MCP server.
+mod backup;
 pub(crate) mod scan;
 
 use anyhow::{Context, Result, ensure};
