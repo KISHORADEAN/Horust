@@ -121,7 +121,7 @@ pub(super) fn to_sql(id: u64) -> Result<i64> {
     i64::try_from(id).context("ID habis")
 }
 
-fn from_sql(value: i64) -> Result<u64> {
+pub(super) fn from_sql(value: i64) -> Result<u64> {
     u64::try_from(value).context("ID pustaka rusak")
 }
 

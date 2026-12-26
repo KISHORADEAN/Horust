@@ -89,6 +89,81 @@ pub struct Report {
     pub warnings: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EntityCounts {
+    pub imported: usize,
+    pub merged: usize,
+    pub failed: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Entity {
+    Series,
+    Chapter,
+    Category,
+    CategoryAssignment,
+    Tracker,
+    History,
+    Other,
+}
+
+impl Entity {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Series => "Seri",
+            Self::Chapter => "Bab",
+            Self::Category => "Kategori",
+            Self::CategoryAssignment => "Penugasan kategori",
+            Self::Tracker => "Tautan pelacak",
+            Self::History => "Riwayat",
+            Self::Other => "Lainnya",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailureGroup {
+    pub entity: Entity,
+    pub reason: &'static str,
+    pub count: usize,
+    pub examples: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExtensionStatus {
+    Installed,
+    Missing {
+        name: Option<String>,
+        package: Option<String>,
+    },
+    Unchecked(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceReport {
+    pub id: String,
+    pub name: String,
+    pub series: usize,
+    pub extension: ExtensionStatus,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BackupReport {
+    pub series: EntityCounts,
+    pub chapters: EntityCounts,
+    pub categories: EntityCounts,
+    pub tracks: EntityCounts,
+    pub history: EntityCounts,
+    pub failures: Vec<FailureGroup>,
+    pub sources: Vec<SourceReport>,
+}
+
+impl BackupReport {
+    pub fn failed_total(&self) -> usize {
+        self.failures.iter().map(|group| group.count).sum()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Store {
     pub(crate) home: PathBuf,
@@ -125,6 +200,11 @@ impl Store {
         let paths = scan::collection(path)?;
         ensure!(!paths.is_empty(), "Folder koleksi kosong");
         self.scan_all(paths.into_iter().map(|p| (None, p)))
+    }
+
+    pub fn import_backup(&self, path: &Path) -> Result<BackupReport> {
+        let now = chrono::Utc::now().timestamp_millis();
+        self.edit(|tx| backup::import(tx, path, now))
     }
 
     pub fn rescan(&self) -> Result<Report> {

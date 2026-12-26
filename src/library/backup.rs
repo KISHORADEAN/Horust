@@ -6,9 +6,13 @@
 //! "What Mihon's source establishes" section.
 #![allow(dead_code)]
 
+use super::db;
+use super::{BackupReport, Entity, ExtensionStatus, FailureGroup, SourceReport};
 use anyhow::{Context, Result, bail, ensure};
 use prost::Message;
+use rusqlite::{OptionalExtension, Transaction, params};
 use std::{
+    collections::{HashMap, HashSet},
     fs::File,
     io::{self, Cursor, ErrorKind, Read},
     path::Path,
@@ -525,6 +529,596 @@ pub(super) fn parse_backup(
     Ok(())
 }
 
+const SERIES_INVALID: &str = "Seri tanpa URL atau sumber";
+const SERIES_SKIPPED: &str = "Seri dilewati";
+const CHAPTER_NO_URL: &str = "Bab tanpa URL";
+const HISTORY_NOT_FOUND: &str = "Bab tidak ditemukan";
+const CATEGORY_NO_NAME: &str = "Kategori tanpa nama";
+const CATEGORY_NOT_FOUND: &str = "Kategori tidak ditemukan";
+const TRACKER_NO_ID: &str = "Tautan pelacak tanpa ID";
+const OTHER_REASON: &str = "Lainnya";
+const NO_NAME: &str = "<tanpa nama>";
+
+#[derive(Default)]
+struct FailureBuilder {
+    groups: Vec<FailureGroup>,
+    overflow: Option<FailureGroup>,
+}
+
+impl FailureBuilder {
+    fn new() -> Self {
+        Self {
+            groups: Vec::new(),
+            overflow: None,
+        }
+    }
+
+    fn add(&mut self, entity: Entity, reason: &'static str, example: &str) {
+        let example = clean_example(example);
+        if let Some(group) = self
+            .groups
+            .iter_mut()
+            .find(|group| group.entity == entity && group.reason == reason)
+        {
+            group.count += 1;
+            push_example(&mut group.examples, example);
+            return;
+        }
+        if let Some(group) = &mut self.overflow {
+            group.count += 1;
+            push_example(&mut group.examples, example);
+            return;
+        }
+        if self.groups.len() < 49 {
+            self.groups.push(FailureGroup {
+                entity,
+                reason,
+                count: 1,
+                examples: vec![example],
+            });
+        } else {
+            self.overflow = Some(FailureGroup {
+                entity: Entity::Other,
+                reason: OTHER_REASON,
+                count: 1,
+                examples: vec![example],
+            });
+        }
+    }
+
+    fn finish(mut self) -> Vec<FailureGroup> {
+        if let Some(overflow) = self.overflow {
+            self.groups.push(overflow);
+        }
+        self.groups
+    }
+}
+
+fn clean_example(example: &str) -> String {
+    let trimmed = example.trim();
+    if trimmed.is_empty() {
+        return NO_NAME.into();
+    }
+    trimmed.chars().take(80).collect()
+}
+
+fn push_example(examples: &mut Vec<String>, example: String) {
+    if examples.len() < 3 && !examples.contains(&example) {
+        examples.push(example);
+    }
+}
+
+fn pick_example<'a>(parts: &[&'a str]) -> &'a str {
+    parts
+        .iter()
+        .copied()
+        .find(|part| !part.trim().is_empty())
+        .unwrap_or(NO_NAME)
+}
+
+fn valid_positive(value: i64) -> Option<i64> {
+    (value > 0 && chrono::DateTime::from_timestamp_millis(value).is_some()).then_some(value)
+}
+
+#[derive(Default)]
+struct PendingSeries {
+    series_id: u64,
+    title: String,
+    refs: Vec<i64>,
+}
+
+#[derive(Default)]
+struct ImportState {
+    now: i64,
+    report: BackupReport,
+    failures: FailureBuilder,
+    category_by_order: HashMap<i64, u64>,
+    categories_present: bool,
+    pending_series: Vec<PendingSeries>,
+    source_names: HashMap<i64, String>,
+}
+
+struct CollapsedChapter {
+    url: String,
+    name: String,
+    read: bool,
+    bookmark: bool,
+    page_index: Option<i64>,
+    date_fetch: Option<i64>,
+}
+
+pub(super) fn import(tx: &Transaction<'_>, path: &Path, now: i64) -> Result<BackupReport> {
+    let mut state = ImportState {
+        now,
+        report: BackupReport::default(),
+        failures: FailureBuilder::new(),
+        ..Default::default()
+    };
+    parse_backup(path, &mut |item| match item {
+        BackupItem::Category(category) => state.apply_category(tx, category),
+        BackupItem::Source(source) => {
+            state.apply_source(source);
+            Ok(())
+        }
+        BackupItem::Manga(manga) => state.apply_manga(tx, manga),
+    })?;
+    state.finish(tx)
+}
+
+impl ImportState {
+    fn apply_category(&mut self, tx: &Transaction<'_>, category: BackupCategory) -> Result<()> {
+        self.categories_present = true;
+        if category.name.trim().is_empty() {
+            self.report.categories.failed += 1;
+            self.failures
+                .add(Entity::Category, CATEGORY_NO_NAME, NO_NAME);
+            return Ok(());
+        }
+        let id = match db::find_category(tx, &category.name)? {
+            Some(id) => {
+                self.report.categories.merged += 1;
+                id
+            }
+            None => {
+                let id = db::create_category(tx, &category.name, category.order, category.flags)?;
+                self.report.categories.imported += 1;
+                id
+            }
+        };
+        self.category_by_order.entry(category.order).or_insert(id);
+        Ok(())
+    }
+
+    fn apply_source(&mut self, source: BackupSource) {
+        if source.source_id == 0 {
+            return;
+        }
+        let name = self.source_names.entry(source.source_id).or_default();
+        if name.is_empty() && !source.name.is_empty() {
+            *name = source.name;
+        }
+    }
+
+    fn apply_manga(&mut self, tx: &Transaction<'_>, manga: BackupManga) -> Result<()> {
+        if manga.url.trim().is_empty() || manga.source == 0 {
+            self.report.series.failed += 1;
+            self.failures
+                .add(Entity::Series, SERIES_INVALID, &manga.title);
+            for chapter in &manga.chapters {
+                self.report.chapters.failed += 1;
+                self.failures.add(
+                    Entity::Chapter,
+                    SERIES_SKIPPED,
+                    pick_example(&[&chapter.name, &chapter.url]),
+                );
+            }
+            for entry in &manga.history {
+                self.report.history.failed += 1;
+                self.failures
+                    .add(Entity::History, SERIES_SKIPPED, &entry.url);
+            }
+            for track in &manga.tracking {
+                self.report.tracks.failed += 1;
+                self.failures.add(
+                    Entity::Tracker,
+                    SERIES_SKIPPED,
+                    pick_example(&[&track.title, &track.tracking_url]),
+                );
+            }
+            return Ok(());
+        }
+
+        let source_text = manga.source.to_string();
+        let author = if manga.author.is_empty() {
+            manga.artist.as_str()
+        } else {
+            manga.author.as_str()
+        };
+        let existing: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM series WHERE source = ?1 AND url = ?2",
+                params![&source_text, &manga.url],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let series_id = match existing {
+            Some(id) => {
+                self.report.series.merged += 1;
+                tx.execute(
+                    "UPDATE series SET \
+                     title = CASE WHEN title = '' THEN ?2 ELSE title END, \
+                     author = CASE WHEN author = '' THEN ?3 ELSE author END, \
+                     description = CASE WHEN description = '' THEN ?4 ELSE description END, \
+                     favorite = favorite | ?5 WHERE id = ?1",
+                    params![
+                        id,
+                        &manga.title,
+                        author,
+                        &manga.description,
+                        i64::from(manga.favorite)
+                    ],
+                )?;
+                db::from_sql(id)?
+            }
+            None => {
+                let id = db::next_id(tx)?;
+                tx.execute(
+                    "INSERT INTO series \
+                     (id, title, author, description, favorite, path, source, source_name, url) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, '', ?7)",
+                    params![
+                        db::to_sql(id)?,
+                        &manga.title,
+                        author,
+                        &manga.description,
+                        i64::from(manga.favorite),
+                        &source_text,
+                        &manga.url
+                    ],
+                )?;
+                self.report.series.imported += 1;
+                id
+            }
+        };
+        if !manga.category_refs.is_empty() {
+            self.pending_series.push(PendingSeries {
+                series_id,
+                title: manga.title.clone(),
+                refs: manga.category_refs.clone(),
+            });
+        }
+        self.apply_chapters(tx, series_id, &manga.chapters)?;
+        self.apply_history(tx, series_id, &manga.history)?;
+        self.apply_tracking(tx, series_id, &manga.tracking)?;
+        Ok(())
+    }
+
+    fn apply_chapters(
+        &mut self,
+        tx: &Transaction<'_>,
+        series_id: u64,
+        chapters: &[BackupChapter],
+    ) -> Result<()> {
+        let mut order: Vec<CollapsedChapter> = Vec::new();
+        let mut indexes: HashMap<&str, usize> = HashMap::new();
+        for chapter in chapters {
+            if chapter.url.trim().is_empty() {
+                self.report.chapters.failed += 1;
+                self.failures.add(
+                    Entity::Chapter,
+                    CHAPTER_NO_URL,
+                    pick_example(&[&chapter.name, &chapter.url]),
+                );
+                continue;
+            }
+            if let Some(&index) = indexes.get(chapter.url.as_str()) {
+                let collapsed = &mut order[index];
+                collapsed.read |= chapter.read;
+                collapsed.bookmark |= chapter.bookmark;
+                if chapter.last_page_read > 0 {
+                    collapsed.page_index =
+                        Some(collapsed.page_index.map_or(chapter.last_page_read, |old| {
+                            old.max(chapter.last_page_read)
+                        }));
+                }
+                if collapsed.name.is_empty() && !chapter.name.is_empty() {
+                    collapsed.name = chapter.name.clone();
+                }
+                if let Some(fetched) = valid_positive(chapter.date_fetch) {
+                    collapsed.date_fetch =
+                        Some(collapsed.date_fetch.map_or(fetched, |old| old.min(fetched)));
+                }
+                self.report.chapters.merged += 1;
+                continue;
+            }
+            indexes.insert(chapter.url.as_str(), order.len());
+            order.push(CollapsedChapter {
+                url: chapter.url.clone(),
+                name: chapter.name.clone(),
+                read: chapter.read,
+                bookmark: chapter.bookmark,
+                page_index: (chapter.last_page_read > 0).then_some(chapter.last_page_read),
+                date_fetch: valid_positive(chapter.date_fetch),
+            });
+        }
+
+        let series = db::to_sql(series_id)?;
+        for chapter in order {
+            let existing: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM chapters WHERE series_id = ?1 AND url = ?2",
+                    params![series, &chapter.url],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(id) = existing {
+                db::merge_existing_chapter(
+                    tx,
+                    db::from_sql(id)?,
+                    &db::ChapterIncoming {
+                        name: &chapter.name,
+                        local_pages: None,
+                        page_index: chapter.page_index,
+                        read: chapter.read,
+                        bookmark: chapter.bookmark,
+                        last_read: 0,
+                        read_duration: 0,
+                    },
+                )?;
+                self.report.chapters.merged += 1;
+            } else {
+                let id = db::next_id(tx)?;
+                let added = chapter.date_fetch.unwrap_or(self.now);
+                tx.execute(
+                    "INSERT INTO chapters \
+                     (id, series_id, url, name, path, pages, page_index, read, bookmark, \
+                      last_read, added, read_duration) \
+                     VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, ?7, 0, ?8, 0)",
+                    params![
+                        db::to_sql(id)?,
+                        series,
+                        &chapter.url,
+                        &chapter.name,
+                        chapter.page_index,
+                        i64::from(chapter.read),
+                        i64::from(chapter.bookmark),
+                        added
+                    ],
+                )?;
+                self.report.chapters.imported += 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_history(
+        &mut self,
+        tx: &Transaction<'_>,
+        series_id: u64,
+        history: &[BackupHistory],
+    ) -> Result<()> {
+        let series = db::to_sql(series_id)?;
+        for entry in history {
+            let found: Option<i64> = if entry.url.trim().is_empty() {
+                None
+            } else {
+                tx.query_row(
+                    "SELECT id FROM chapters WHERE series_id = ?1 AND url = ?2",
+                    params![series, &entry.url],
+                    |row| row.get(0),
+                )
+                .optional()?
+            };
+            if found.is_none() {
+                self.report.history.failed += 1;
+                self.failures.add(
+                    Entity::History,
+                    HISTORY_NOT_FOUND,
+                    pick_example(&[&entry.url]),
+                );
+                continue;
+            }
+            let last_read = valid_positive(entry.last_read).unwrap_or(0);
+            let read_duration = entry.read_duration.max(0);
+            tx.execute(
+                "UPDATE chapters SET last_read = MAX(last_read, ?1), \
+                 read_duration = MAX(read_duration, ?2) WHERE series_id = ?3 AND url = ?4",
+                params![last_read, read_duration, series, &entry.url],
+            )?;
+            self.report.history.merged += 1;
+        }
+        Ok(())
+    }
+
+    fn apply_tracking(
+        &mut self,
+        tx: &Transaction<'_>,
+        series_id: u64,
+        tracking: &[BackupTracking],
+    ) -> Result<()> {
+        let series = db::to_sql(series_id)?;
+        for track in tracking {
+            if track.sync_id == 0 {
+                self.report.tracks.failed += 1;
+                self.failures.add(
+                    Entity::Tracker,
+                    TRACKER_NO_ID,
+                    pick_example(&[&track.title, &track.tracking_url]),
+                );
+                continue;
+            }
+            let remote_id = if track.media_id != 0 {
+                track.media_id
+            } else {
+                track.media_id_int
+            };
+            let last_chapter_read = if track.last_chapter_read.is_finite() {
+                track.last_chapter_read
+            } else {
+                0.0
+            };
+            let score = if track.score.is_finite() {
+                track.score
+            } else {
+                0.0
+            };
+            let started = valid_positive(track.started_reading_date).unwrap_or(0);
+            let finished = valid_positive(track.finished_reading_date).unwrap_or(0);
+            let stored: Option<f64> = tx
+                .query_row(
+                    "SELECT last_chapter_read FROM tracks WHERE series_id = ?1 AND sync_id = ?2",
+                    params![series, track.sync_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match stored {
+                Some(stored) => {
+                    self.report.tracks.merged += 1;
+                    if last_chapter_read > stored {
+                        tx.execute(
+                            "UPDATE tracks SET remote_id = ?1, library_id = ?2, title = ?3, \
+                             remote_url = ?4, last_chapter_read = ?5, total_chapters = ?6, \
+                             score = ?7, status = ?8, started = ?9, finished = ?10, \
+                             private = ?11 WHERE series_id = ?12 AND sync_id = ?13",
+                            params![
+                                remote_id,
+                                track.library_id,
+                                &track.title,
+                                &track.tracking_url,
+                                last_chapter_read,
+                                track.total_chapters,
+                                score,
+                                track.status,
+                                started,
+                                finished,
+                                i64::from(track.private),
+                                series,
+                                track.sync_id
+                            ],
+                        )?;
+                    }
+                }
+                None => {
+                    tx.execute(
+                        "INSERT INTO tracks \
+                         (series_id, sync_id, remote_id, library_id, title, remote_url, \
+                          last_chapter_read, total_chapters, score, status, started, finished, \
+                          private) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                        params![
+                            series,
+                            track.sync_id,
+                            remote_id,
+                            track.library_id,
+                            &track.title,
+                            &track.tracking_url,
+                            last_chapter_read,
+                            track.total_chapters,
+                            score,
+                            track.status,
+                            started,
+                            finished,
+                            i64::from(track.private)
+                        ],
+                    )?;
+                    self.report.tracks.imported += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self, tx: &Transaction<'_>) -> Result<BackupReport> {
+        if self.categories_present {
+            for pending in std::mem::take(&mut self.pending_series) {
+                let mut seen_refs = HashSet::new();
+                let mut seen_categories = HashSet::new();
+                let mut resolved = Vec::new();
+                for reference in pending.refs {
+                    if !seen_refs.insert(reference) {
+                        continue;
+                    }
+                    match self.category_by_order.get(&reference) {
+                        Some(&category_id) => {
+                            if seen_categories.insert(category_id) {
+                                resolved.push(category_id);
+                            }
+                        }
+                        None => {
+                            self.report.categories.failed += 1;
+                            self.failures.add(
+                                Entity::CategoryAssignment,
+                                CATEGORY_NOT_FOUND,
+                                &pending.title,
+                            );
+                        }
+                    }
+                }
+                if resolved.is_empty() {
+                    continue;
+                }
+                let series = db::to_sql(pending.series_id)?;
+                tx.execute(
+                    "DELETE FROM series_categories WHERE series_id = ?1",
+                    [series],
+                )?;
+                for category_id in resolved {
+                    tx.execute(
+                        "INSERT INTO series_categories (series_id, category_id) VALUES (?1, ?2)",
+                        params![series, db::to_sql(category_id)?],
+                    )?;
+                }
+            }
+        }
+
+        for (source_id, name) in &self.source_names {
+            if name.is_empty() {
+                continue;
+            }
+            tx.execute(
+                "UPDATE series SET source_name = ?1 WHERE source = ?2 AND source_name = ''",
+                params![name, source_id.to_string()],
+            )?;
+        }
+        let mut sources = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT source, COUNT(*), COALESCE(MAX(source_name), '') FROM series \
+                 WHERE source IS NOT NULL GROUP BY source",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?;
+            for row in rows {
+                let (id, count, name) = row?;
+                let name = if name.is_empty() {
+                    format!("Sumber {id}")
+                } else {
+                    name
+                };
+                sources.push(SourceReport {
+                    id,
+                    name,
+                    series: usize::try_from(count).context("Jumlah seri rusak")?,
+                    extension: ExtensionStatus::Unchecked("belum diperiksa".into()),
+                });
+            }
+        }
+        sources.sort_by(|a, b| {
+            let a_id = a.id.parse::<i64>().ok();
+            let b_id = b.id.parse::<i64>().ok();
+            a_id.cmp(&b_id).then_with(|| a.id.cmp(&b.id))
+        });
+        self.report.sources = sources;
+        self.report.failures = self.failures.finish();
+        Ok(self.report)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -911,5 +1505,97 @@ mod tests {
             "manga={manga} categories={categories} sources={sources} chapters={chapters} history={history_count} tracking={tracking}"
         );
         assert!(manga > 0);
+    }
+
+    #[test]
+    fn failure_groups_cap_at_fifty_and_preserve_total() {
+        const REASONS: [&str; 51] = [
+            "alasan 01",
+            "alasan 02",
+            "alasan 03",
+            "alasan 04",
+            "alasan 05",
+            "alasan 06",
+            "alasan 07",
+            "alasan 08",
+            "alasan 09",
+            "alasan 10",
+            "alasan 11",
+            "alasan 12",
+            "alasan 13",
+            "alasan 14",
+            "alasan 15",
+            "alasan 16",
+            "alasan 17",
+            "alasan 18",
+            "alasan 19",
+            "alasan 20",
+            "alasan 21",
+            "alasan 22",
+            "alasan 23",
+            "alasan 24",
+            "alasan 25",
+            "alasan 26",
+            "alasan 27",
+            "alasan 28",
+            "alasan 29",
+            "alasan 30",
+            "alasan 31",
+            "alasan 32",
+            "alasan 33",
+            "alasan 34",
+            "alasan 35",
+            "alasan 36",
+            "alasan 37",
+            "alasan 38",
+            "alasan 39",
+            "alasan 40",
+            "alasan 41",
+            "alasan 42",
+            "alasan 43",
+            "alasan 44",
+            "alasan 45",
+            "alasan 46",
+            "alasan 47",
+            "alasan 48",
+            "alasan 49",
+            "alasan 50",
+            "alasan 51",
+        ];
+        let mut builder = FailureBuilder::new();
+        for reason in REASONS.iter().take(49) {
+            builder.add(Entity::Series, reason, reason);
+        }
+        builder.add(Entity::Tracker, REASONS[49], "contoh");
+        builder.add(Entity::Chapter, REASONS[50], "contoh");
+        builder.add(Entity::History, REASONS[50], "contoh");
+        builder.add(Entity::Series, REASONS[0], "ulang");
+
+        let report = BackupReport {
+            failures: builder.finish(),
+            ..Default::default()
+        };
+        assert_eq!(report.failures.len(), 50);
+        for (index, reason) in REASONS.iter().take(49).enumerate() {
+            assert_eq!(report.failures[index].reason, *reason);
+            assert_eq!(report.failures[index].entity, Entity::Series);
+        }
+        assert_eq!(report.failures[0].count, 2);
+        assert_eq!(
+            report.failures[0].examples,
+            vec![REASONS[0].to_owned(), "ulang".to_owned()]
+        );
+        let other = &report.failures[49];
+        assert_eq!(other.entity, Entity::Other);
+        assert_eq!(other.reason, "Lainnya");
+        assert_eq!(other.count, 3);
+        assert_eq!(other.examples, vec!["contoh".to_owned()]);
+        assert_eq!(report.failed_total(), 53);
+        assert!(
+            report
+                .failures
+                .iter()
+                .all(|group| group.examples.len() <= 3)
+        );
     }
 }
