@@ -5,6 +5,7 @@ pub mod repository;
 pub mod runtime;
 pub use runtime::Local;
 
+use crate::{ExtensionStatus, SourceReport};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -159,6 +160,31 @@ impl Client {
         let body = Self::check(req.call().context("Tidak dapat menghubungi Suwayomi")?)?;
         Ok(body.into_with_config().limit(limit).read_to_vec()?)
     }
+    fn post_json(&self, route: &str, body: &serde_json::Value, limit: u64) -> Result<Vec<u8>> {
+        // Suwayomi serves GraphQL at /api/graphql, outside the REST /api/v1/ prefix.
+        let url = if route == "graphql" {
+            let endpoint = self
+                .base
+                .strip_suffix("v1/")
+                .context("Alamat API Suwayomi tidak sesuai")?;
+            format!("{endpoint}graphql")
+        } else {
+            format!("{}{route}", self.base)
+        };
+        let mut req = self
+            .agent
+            .post(url)
+            .header("Content-Type", "application/json");
+        if let Some(token) = &self.auth {
+            req = req.header("Authorization", token);
+        }
+        let payload = serde_json::to_vec(body)?;
+        let body = Self::check(
+            req.send(payload.as_slice())
+                .context("Tidak dapat menghubungi Suwayomi")?,
+        )?;
+        Ok(body.into_with_config().limit(limit).read_to_vec()?)
+    }
     fn json<T: DeserializeOwned>(&self, route: &str) -> Result<T> {
         serde_json::from_slice(&self.get(route, 16 * 1024 * 1024)?)
             .context("Respons API Suwayomi tidak sesuai")
@@ -238,6 +264,106 @@ impl Client {
     }
     pub fn chapters(&self, id: u64) -> Result<Vec<RemoteChapter>> {
         self.json(&format!("manga/{id}/chapters?onlineFetch=true"))
+    }
+
+    /// `Ok(Some)` when Suwayomi returned an extension object; `Ok(None)` for a
+    /// non-numeric id, a null source, or an extension that is null.
+    pub fn source_extension(&self, source_id: &str) -> Result<Option<SourceExtension>> {
+        let Ok(id) = source_id.parse::<i64>() else {
+            return Ok(None);
+        };
+        let payload = serde_json::json!({
+            "query": "query ($id: Long!) { source(id: $id) { extension { pkgName name isInstalled } } }",
+            "variables": { "id": id }
+        });
+        let bytes = self.post_json("graphql", &payload, 1024 * 1024)?;
+        let reply: serde_json::Value =
+            serde_json::from_slice(&bytes).context("Respons API Suwayomi tidak sesuai")?;
+        if let Some(errors) = reply.get("errors").and_then(|value| value.as_array())
+            && !errors.is_empty()
+        {
+            let message = errors
+                .first()
+                .and_then(|error| error.get("message"))
+                .and_then(|message| message.as_str())
+                .unwrap_or("kesalahan GraphQL");
+            bail!("GraphQL Suwayomi: {message}");
+        }
+        let data = reply
+            .get("data")
+            .and_then(|value| value.as_object())
+            .context("Respons API Suwayomi tidak sesuai")?;
+        let Some(source) = data.get("source") else {
+            bail!("Respons API Suwayomi tidak sesuai");
+        };
+        if source.is_null() {
+            return Ok(None);
+        }
+        let Some(extension) = source.get("extension") else {
+            bail!("Respons API Suwayomi tidak sesuai");
+        };
+        if extension.is_null() {
+            return Ok(None);
+        }
+        let extension: GraphqlExtension = serde_json::from_value(extension.clone())
+            .context("Respons API Suwayomi tidak sesuai")?;
+        Ok(Some(SourceExtension {
+            name: extension.name,
+            package: extension.pkg_name,
+            installed: extension.is_installed,
+        }))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceExtension {
+    pub name: Option<String>,
+    pub package: Option<String>,
+    pub installed: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphqlExtension {
+    name: Option<String>,
+    pkg_name: Option<String>,
+    is_installed: bool,
+}
+
+/// Fill `sources` extension statuses from an optional connected Suwayomi client.
+/// Any request error marks that source and the rest unchecked, never missing.
+pub fn check_extensions(client: Option<&Client>, sources: &mut [SourceReport]) {
+    let Some(client) = client else {
+        for source in sources {
+            source.extension = ExtensionStatus::Unchecked("Suwayomi belum terhubung".into());
+        }
+        return;
+    };
+    for index in 0..sources.len() {
+        match client.source_extension(&sources[index].id) {
+            Ok(Some(extension)) if extension.installed => {
+                sources[index].extension = ExtensionStatus::Installed;
+            }
+            Ok(Some(extension)) => {
+                sources[index].extension = ExtensionStatus::Missing {
+                    name: extension.name,
+                    package: extension.package,
+                };
+            }
+            Ok(None) => {
+                sources[index].extension = ExtensionStatus::Missing {
+                    name: None,
+                    package: None,
+                };
+            }
+            Err(error) => {
+                let reason = format!("{error:#}");
+                for remaining in &mut sources[index..] {
+                    remaining.extension = ExtensionStatus::Unchecked(reason.clone());
+                }
+                return;
+            }
+        }
     }
 }
 

@@ -1,12 +1,17 @@
 use anyhow::Result;
 use horust::{
-    Store,
-    suwayomi::{Client, Local, Progress, runtime},
+    ExtensionStatus, SourceReport, Store,
+    suwayomi::{Client, Local, Progress, check_extensions, runtime},
 };
 use std::{
-    io::{Cursor, Read, Write},
+    io::{BufRead, BufReader, Cursor, Read, Write},
     net::TcpListener,
     path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
 };
 
 #[test]
@@ -168,4 +173,227 @@ fn real_android_extension_to_offline_reader() -> Result<()> {
     );
     assert!(store.snapshot()?.series[0].chapters[0].image(3).is_ok());
     Ok(())
+}
+
+fn read_request(stream: &std::net::TcpStream) -> (String, serde_json::Value) {
+    let mut lines = BufReader::new(stream);
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        assert!(lines.read_line(&mut head).unwrap() > 0);
+    }
+    let size = head
+        .lines()
+        .find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().unwrap())
+        })
+        .unwrap();
+    let mut body = vec![0; size];
+    lines.read_exact(&mut body).unwrap();
+    (head, serde_json::from_slice(&body).unwrap())
+}
+
+fn respond(stream: &mut std::net::TcpStream, status: &str, body: &str) {
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+}
+
+fn source(id: &str) -> SourceReport {
+    SourceReport {
+        id: id.into(),
+        name: format!("Sumber {id}"),
+        series: 1,
+        extension: ExtensionStatus::Unchecked("belum diperiksa".into()),
+    }
+}
+
+#[test]
+fn classifies_installed_missing_null_and_non_numeric() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let client = Client::new(&format!("http://{}", listener.local_addr()?), "a", "b")?;
+    let server = std::thread::spawn(move || {
+        let bodies = [
+            r#"{"data":{"source":{"extension":{"name":"Fiksi","pkgName":"dev.fiksi","isInstalled":true}}}}"#,
+            r#"{"data":{"source":{"extension":{"name":"Aksi","pkgName":"dev.aksi","isInstalled":false}}}}"#,
+            r#"{"data":{"source":null}}"#,
+        ];
+        for (index, body) in bodies.into_iter().enumerate() {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (head, request) = read_request(&stream);
+            assert!(head.starts_with("POST /api/graphql "), "{head}");
+            assert!(
+                head.to_ascii_lowercase()
+                    .contains("authorization: basic ytpi"),
+                "{head}"
+            );
+            assert!(
+                head.to_ascii_lowercase()
+                    .contains("content-type: application/json"),
+                "{head}"
+            );
+            let query = request["query"].as_str().unwrap();
+            assert!(query.contains("source(id"), "{query}");
+            assert!(query.contains("extension"), "{query}");
+            assert_eq!(request["variables"]["id"], index as i64 + 1);
+            respond(&mut stream, "200 OK", body);
+        }
+    });
+
+    let mut sources = vec![source("1"), source("2"), source("3"), source("abc")];
+    check_extensions(Some(&client), &mut sources);
+    server.join().unwrap();
+
+    assert_eq!(sources[0].extension, ExtensionStatus::Installed);
+    assert_eq!(
+        sources[1].extension,
+        ExtensionStatus::Missing {
+            name: Some("Aksi".into()),
+            package: Some("dev.aksi".into()),
+        }
+    );
+    assert_eq!(
+        sources[2].extension,
+        ExtensionStatus::Missing {
+            name: None,
+            package: None,
+        }
+    );
+    assert_eq!(
+        sources[3].extension,
+        ExtensionStatus::Missing {
+            name: None,
+            package: None,
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn graphql_errors_and_missing_field_mark_remaining_unchecked() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let client = Client::new(&format!("http://{}", listener.local_addr()?), "a", "b")?;
+    let requests = Arc::new(AtomicUsize::new(0));
+    let seen = requests.clone();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let (_, request) = read_request(&stream);
+        assert_eq!(request["variables"]["id"], 1);
+        seen.fetch_add(1, Ordering::SeqCst);
+        respond(
+            &mut stream,
+            "200 OK",
+            r#"{"errors":[{"message":"Validation error: Field 'extension' undefined"}]}"#,
+        );
+        drop(stream);
+        listener.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    let _ = read_request(&stream);
+                    respond(&mut stream, "200 OK", "{}");
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        }
+    });
+
+    let mut sources = vec![source("1"), source("2"), source("3")];
+    check_extensions(Some(&client), &mut sources);
+    server.join().unwrap();
+
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+    for source in &sources {
+        match &source.extension {
+            ExtensionStatus::Unchecked(reason) => assert!(
+                reason.contains("Validation error: Field 'extension' undefined"),
+                "{reason}"
+            ),
+            other => panic!("unexpected status {other:?}"),
+        }
+    }
+
+    for body in [
+        r#"{"data":{}}"#,
+        r#"{"data":{"source":{}}}"#,
+        r#"{"data":{"source":{"extension":{"name":"Fiksi","pkgName":"dev"}}}}"#,
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let client = Client::new(&format!("http://{}", listener.local_addr()?), "", "")?;
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = read_request(&stream);
+            respond(&mut stream, "200 OK", body);
+        });
+        let mut sources = vec![source("1"), source("2")];
+        check_extensions(Some(&client), &mut sources);
+        server.join().unwrap();
+        for source in &sources {
+            assert!(
+                matches!(source.extension, ExtensionStatus::Unchecked(_)),
+                "{body}: {:?}",
+                source.extension
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn transport_or_auth_failure_is_unchecked_not_missing() -> Result<()> {
+    let dead = {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        listener.local_addr()?
+    };
+    let client = Client::new(&format!("http://{dead}"), "", "")?;
+    let mut sources = vec![source("1"), source("2")];
+    check_extensions(Some(&client), &mut sources);
+    for source in &sources {
+        match &source.extension {
+            ExtensionStatus::Unchecked(reason) => assert!(!reason.is_empty()),
+            other => panic!("unexpected status {other:?}"),
+        }
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let client = Client::new(&format!("http://{}", listener.local_addr()?), "a", "b")?;
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = read_request(&stream);
+        respond(&mut stream, "401 Unauthorized", "");
+    });
+    let mut sources = vec![source("1"), source("2")];
+    check_extensions(Some(&client), &mut sources);
+    server.join().unwrap();
+    for source in &sources {
+        match &source.extension {
+            ExtensionStatus::Unchecked(reason) => {
+                assert!(reason.contains("Akses ditolak"), "{reason}")
+            }
+            other => panic!("unexpected status {other:?}"),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn no_client_marks_all_unchecked_with_hint() {
+    let mut sources = vec![source("1"), source("2")];
+    sources[0].extension = ExtensionStatus::Installed;
+    check_extensions(None, &mut sources);
+    for source in &sources {
+        assert_eq!(
+            source.extension,
+            ExtensionStatus::Unchecked("Suwayomi belum terhubung".into())
+        );
+    }
 }
