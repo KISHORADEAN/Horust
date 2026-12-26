@@ -1,17 +1,48 @@
-# Horust 0.3.1
+<div align="center">
+  <img src="assets/Horust.png" alt="Logo Horust" width="140">
+  <h1 align="center">Horust</h1>
+  <p align="center"><strong>Baca komik di desktop — lokal, offline, dan tanpa akun.</strong></p>
+  <p align="center">
+    Pustaka gambar/CBZ/ZIP, katalog OPDS, ekstensi Android lewat Suwayomi, dan server MCP lokal.
+  </p>
+  <p align="center">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.3.1-0D1117?style=flat&logo=github&logoColor=white">
+    <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat">
+    <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-light?style=flat">
+    <img alt="Built with Rust" src="https://img.shields.io/badge/build-Rust-stable-orange?style=flat&logo=rust&logoColor=white">
+    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/KISHORADEAN/Horust/desktop.yml?branch=main&label=CI&style=flat">
+  </p>
+</div>
 
-Edisi komunitas untuk membaca komik di Windows, Linux, dan macOS. Antarmuka dan server MCP ditulis dalam Rust. Proyek ini independen dari [Mihon untuk Android](https://github.com/mihonapp/mihon).
+Horust adalah edisi komunitas untuk membaca komik di Windows, Linux, dan macOS. Aplikasi ini independen dari [Mihon untuk Android](https://github.com/mihonapp/mihon); desain dan tata letak file merujuk pada proyek tersebut, tanpa afiliasi. Antarmuka dan server MCP ditulis dalam Rust.
 
-## Mulai membaca
+## Fitur
 
-1. Ekstrak seluruh paket ke satu folder. Windows menggunakan `horust.exe`, Linux menggunakan `./horust`, dan macOS menggunakan `Horust.app`. Paket macOS bersifat universal dan ditandatangani secara ad hoc. Belum ada notarization Apple atau tanda tangan penerbit Windows.
-2. Seret CBZ, ZIP, atau folder seri ke jendela. Pilih **Impor koleksi** jika satu folder berisi beberapa seri. Gambar yang didukung meliputi JPEG, PNG, WebP, GIF dan BMP. Untuk gambar animasi, pembaca menampilkan bingkai pertama.
-3. Klik sampul untuk memilih bab, menyimpan kategori, atau menambahkan favorit. Nomor pada sampul menunjukkan jumlah bab yang belum selesai. Klik **Pindai ulang** untuk menemukan bab baru pada seri yang sudah diimpor.
-4. Buka **Katalog** untuk memasukkan URL feed OPDS 1.2 milikmu. Jelajahi subkatalog dan unduh arsip ke pustaka. Login Basic memerlukan HTTPS atau localhost. Kredensial hanya berada di memori selama sesi. Klik **Putuskan** untuk membersihkannya.
+**Pustaka & pembaca**
+- Impor folder gambar, CBZ, atau ZIP; baca tanpa mengekstrak ke disk.
+- Sampul dan `ComicInfo.xml` opsional, kategori, favorit, pencarian, progres bab, dan pemindaian ulang.
+- Mode kiri-ke-kanan, kanan-ke-kiri, dan webtoon; penanda bab; layar penuh.
+- JPEG, PNG, WebP, GIF, dan BMP; gambar animasi menampilkan bingkai pertama.
 
-Di Linux gunakan desktop X11 atau Wayland dengan OpenGL dan layanan portal pemilih berkas. Contoh paket Debian/Ubuntu adalah `libgl1`, `libxkbcommon0`, `libx11-6`, `libwayland-client0`, `xdg-desktop-portal` dan backend portal desktop. Font CJK sistem membantu menampilkan judul Jepang.
+**Katalog & ekstensi**
+- Katalog OPDS 1.2 untuk menjelajahi subkatalog dan mengunduh arsip ke pustaka.
+- Ekstensi Android melalui Suwayomi Server lokal: unduh, pasang, perbarui, dan lepas.
+- Repositori ekstensi pilihan pengguna, termasuk Keiyoushi, dengan konfirmasi tiap pemasangan.
+- Server Suwayomi hanya mendengarkan di `127.0.0.1` dengan kredensial acak.
 
-Contoh untuk **Impor koleksi**, pilih folder `Komik`. Untuk **Tambah seri**, pilih `Lintasan`.
+**MCP lokal**
+- Server MCP melalui stdio, tanpa port jaringan.
+- Alat baca pustaka, daftar bab, dan progres; `--read-only` untuk mode hanya-baca.
+- Konfigurasi siap tempel dari **Pengaturan → Salin konfigurasi MCP**.
+
+## Mulai pakai
+
+1. **Ekstrak paket** ke satu folder: `horust.exe` (Windows), `./horust` (Linux), atau `Horust.app` (macOS). Paket macOS universal dan ditandatangani ad hoc; belum ada notarization Apple atau tanda tangan penerbit Windows.
+2. **Impor komik**: seret CBZ, ZIP, atau folder seri ke jendela. Untuk banyak seri, pilih **Impor koleksi**.
+3. **Baca**: klik sampul untuk memilih bab, menyimpan kategori, atau menambahkan favorit. Nomor di sampul menunjukkan bab belum selesai. **Pindai ulang** mencari bab baru di seri yang sudah diimpor.
+4. **Katalog**: buka **Katalog**, masukkan URL feed OPDS 1.2, jelajahi subkatalog, dan unduh arsip ke pustaka. Login Basic memerlukan HTTPS atau localhost; kredensial hanya di memori sesi.
+
+Contoh struktur folder untuk **Impor koleksi**:
 
 ```text
 Komik/
@@ -27,27 +58,32 @@ Komik/
     Bab 1.zip
 ```
 
-Sampul dan ComicInfo.xml opsional. Aplikasi membaca arsip tanpa mengekstrak ke disk. File asli tetap di tempatnya. Mengeluarkan seri menghapus catatan seri dan progresnya dari pustaka. Jangan memindahkan file sumber jika ingin mempertahankan ID saat memindai ulang.
+Sampul dan `ComicInfo.xml` opsional. Aplikasi membaca arsip tanpa mengekstrak ke disk; file asli tetap di tempatnya. Mengeluarkan seri menghapus catatan seri dan progresnya dari pustaka. Jangan memindahkan file sumber jika ingin mempertahankan ID saat memindai ulang.
 
-## Ekstensi Android
+Di Linux, gunakan desktop X11 atau Wayland dengan OpenGL dan layanan portal pemilih berkas. Paket Debian/Ubuntu contoh: `libgl1`, `libxkbcommon0`, `libx11-6`, `libwayland-client0`, `xdg-desktop-portal`, dan backend portal desktop. Font CJK sistem membantu menampilkan judul Jepang.
 
-1. Buka **Ekstensi → Unduh dan mulai**. Aplikasi mengambil paket [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) dari GitHub sekali, memeriksa SHA-256, lalu mengekstrak Java dan server. Jika arsip resmi sudah ada, gunakan **Pilih arsip resmi**. Pada sesi berikutnya pilih **Mulai lokal**.
-2. Pilih **Repositori** dan tempel alamat indeks dari penerbit tepercaya. Indeks bisa memakai `index.pb`, `index.min.json`, atau `repo.json`. Klik **Tambah**, periksa tujuan, lalu konfirmasi. Gunakan **Kelola** untuk menambahkan alamat lain atau menghapus repositori. Menghapus repositori mempertahankan ekstensi terpasang.
-3. Cari nama ekstensi atau nama paket. Pilih bahasa, misalnya **ID**. Klik **Pasang** lalu periksa nama paket, repositori dan alamat berkas sebelum mengonfirmasi. Untuk APK yang sudah kamu miliki, pilih **Pasang APK** atau seret satu file ke jendela.
-4. Pilih sumber dan klik **Populer**, atau masukkan judul lalu klik **Cari**. Buka **Daftar bab → Unduh & baca**. Aplikasi memeriksa gambar dan menyimpan bab lengkap di `downloads/suwayomi` sebagai CBZ. Bab tetap tersedia di **Pustaka** dan MCP setelah server dihentikan. Batas per bab 5.000 halaman dan 512 MiB. Progres baca disimpan di desktop.
-5. Buka **Repositori → Pembaruan** untuk menyaring paket dengan versi baru. Klik **Perbarui** dan konfirmasi. Gunakan **Terpasang → Lepas** untuk mencopot ekstensi di server. Unduhan desktop tetap ada. **Hentikan** menutup server lokal. Menutup aplikasi secara normal juga menghentikannya.
+<details>
+<summary>Ekstensi Android dan Suwayomi</summary>
 
-**Keiyoushi** memakai [indeks resmi](https://github.com/keiyoushi/extensions/raw/repo/index.pb). Sejak versi 0.3.1, menempelkan `https://github.com/keiyoushi/extensions` akan menampilkan alamat indeks tersebut sebelum konfirmasi. Jika repositori sudah terdaftar, klik **Muat ulang**. Untuk repositori GitHub lain, salin URL indeks dari README penerbit.
+1. Buka **Ekstensi → Unduh dan mulai**. Aplikasi mengambil paket [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) dari GitHub sekali, memeriksa SHA-256, lalu mengekstrak Java dan server. Jika arsip resmi sudah ada, pilih **Pilih arsip resmi**; pada sesi berikutnya pilih **Mulai lokal**.
+2. Pilih **Repositori** dan tempel alamat indeks dari penerbit tepercaya. Indeks bisa `index.pb`, `index.min.json`, atau `repo.json`. Klik **Tambah**, periksa tujuan, lalu konfirmasi. **Kelola** untuk menambah atau menghapus repositori; menghapus repositori tidak menghapus ekstensi terpasang.
+3. Cari nama ekstensi atau paket, pilih bahasa (misalnya **ID**), lalu **Pasang** dan periksa nama paket, repositori, dan alamat berkas sebelum mengonfirmasi. Untuk APK milik sendiri, pilih **Pasang APK** atau seret file ke jendela.
+4. Pilih sumber dan klik **Populer**, atau masukkan judul lalu **Cari**. Buka **Daftar bab → Unduh & baca**. Aplikasi memeriksa gambar dan menyimpan bab lengkap di `downloads/suwayomi` sebagai CBZ. Bab tetap tersedia di **Pustaka** dan MCP setelah server berhenti. Batas per bab: 5.000 halaman dan 512 MiB. Progres baca disimpan di desktop.
+5. Buka **Repositori → Pembaruan** untuk menyaring paket versi baru, lalu **Perbarui** dan konfirmasi. **Terpasang → Lepas** untuk mencopot ekstensi; unduhan desktop tetap ada. **Hentikan** menutup server lokal; menutup aplikasi secara normal juga menghentikannya.
 
-**Ekstensi menjalankan kode dengan izin akun server.** Gunakan hanya repositori dan berkas dari penerbit yang kamu percaya. Tidak ada repositori atau APK bawaan. Aplikasi meminta konfirmasi untuk setiap pemasangan dan pembaruan. Suwayomi dapat memilih berkas JAR saat penerbit menyediakannya. Konfirmasi menampilkan alamat yang dilaporkan server. Aplikasi tidak memverifikasi identitas penerbit.
+**Keiyoushi** memakai [indeks resmi](https://github.com/keiyoushi/extensions/raw/repo/index.pb). Sejak 0.3.1, menempelkan `https://github.com/keiyoushi/extensions` menampilkan alamat indeks tersebut sebelum konfirmasi. Jika repositori sudah terdaftar, klik **Muat ulang**. Untuk repositori GitHub lain, salin URL indeks dari README penerbit.
 
-Repositori disimpan di server Suwayomi yang aktif. Gunakan alamat HTTPS tanpa login, parameter, atau fragmen. HTTP hanya didukung di loopback yang mengacu pada komputer server. Menu **Repositori** membutuhkan API GraphQL Suwayomi dengan dukungan extension store. Jika menu tersebut tidak tersedia di server lama, gunakan **Pasang APK** atau perbarui server. Gunakan **Muat ulang** untuk mengambil ulang indeks.
+**Keamanan:** ekstensi menjalankan kode dengan izin akun server. Gunakan hanya repositori/berkas dari penerbit yang tepercaya. Tidak ada repositori atau APK bawaan; aplikasi meminta konfirmasi untuk setiap pemasangan/pembaruan. Suwayomi dapat memilih berkas JAR jika penerbit menyediakannya, dan konfirmasi menampilkan alamat yang dilaporkan server. Aplikasi tidak memverifikasi identitas penerbit.
 
-Server lokal hanya mendengarkan di `127.0.0.1` pada port sementara. Kredensial acak, basis data, APK terpasang dan log berada di subfolder privat `suwayomi-data` dalam direktori data aplikasi. Simpan folder ini dengan aman. Berkas pendukung ada di `suwayomi-runtime-v2.4.2373`. Jika diperlukan, pemasangan manual dari source memakai `cargo run --locked --example setup_suwayomi -- /jalur/ke/arsip`.
+Repositori disimpan di server Suwayomi yang aktif. Gunakan HTTPS tanpa login, parameter, atau fragmen; HTTP hanya untuk loopback komputer server. Menu **Repositori** membutuhkan API GraphQL Suwayomi dengan extension store. Jika tidak tersedia di server lama, gunakan **Pasang APK**, perbarui server, atau **Muat ulang** indeks.
 
-Untuk server sendiri, masukkan alamat dasar seperti `http://127.0.0.1:4567` atau `https://komik.example.org` tanpa `/api/v1`. Mendukung akses tanpa login atau Basic, dengan HTTP terbatas ke loopback. **Putuskan** menghapus sesi desktop dan membiarkan server tersebut berjalan. Perubahan repositori dan ekstensi memengaruhi semua pengguna server tersebut.
+Server lokal hanya mendengarkan di `127.0.0.1` pada port sementara. Kredensial acak, basis data, APK terpasang, dan log berada di subfolder privat `suwayomi-data` dalam direktori data aplikasi; simpan folder ini dengan aman. Berkas pendukung ada di `suwayomi-runtime-v2.4.2373`. Pemasangan manual dari source: `cargo run --locked --example setup_suwayomi -- /jalur/ke/arsip`.
 
-Kompatibilitas mengikuti [API ekstensi Suwayomi](https://github.com/Suwayomi/Suwayomi-Server/blob/v2.4.2373/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/PackageTools.kt) versi 1.3–1.6. Fitur khusus Android, WebView, login interaktif dan pengaturan khusus sumber dapat membuat sebagian ekstensi tidak berfungsi. Mode lokal menonaktifkan WebView. MCP hanya mengakses pustaka desktop dan tidak dapat memasang APK.
+Untuk server sendiri, masukkan alamat dasar seperti `http://127.0.0.1:4567` atau `https://komik.example.org` tanpa `/api/v1`. Dukung tanpa login atau Basic, dengan HTTP terbatas ke loopback. **Putuskan** menghapus sesi desktop dan menjaga server tetap berjalan. Perubahan repositori/ekstensi memengaruhi semua pengguna server tersebut.
+
+Kompatibilitas mengikuti [API ekstensi Suwayomi](https://github.com/Suwayomi/Suwayomi-Server/blob/v2.4.2373/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/PackageTools.kt) versi 1.3–1.6. Fitur khusus Android, WebView, login interaktif, dan pengaturan khusus sumber dapat membuat sebagian ekstensi tidak berfungsi. Mode lokal menonaktifkan WebView. MCP hanya mengakses pustaka desktop dan tidak dapat memasang APK.
+
+</details>
 
 ## Kontrol
 
@@ -114,3 +150,7 @@ python3 scripts/check_package.py
 ```
 
 Pemeriksaan mencakup checksum paket, format executable, arsitektur, dan uji MCP jika OS paket sama dengan OS host. Untuk memperbarui ikon Mac di source, jalankan `cargo run --example icon` lalu `iconutil -c icns target/Horust.iconset -o assets/Horust.icns`.
+
+## Lisensi
+
+Horust dilisensikan di bawah [Apache License 2.0](LICENSE). Lihat [NOTICE](NOTICE) untuk atribusi pada desain/tata letak file Mihon dan integrasi Suwayomi (MPL-2.0).
