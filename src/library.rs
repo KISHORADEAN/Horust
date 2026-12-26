@@ -1,46 +1,86 @@
 //! Shared library for the desktop reader and the local MCP server.
 mod backup;
+mod db;
 pub(crate) mod scan;
 
-use anyhow::{Context, Result, ensure};
-use serde::{Deserialize, Serialize};
+use anyhow::{Result, ensure};
+use rusqlite::Transaction;
 use std::{
-    collections::HashMap,
-    fs::{self, File},
-    io::{ErrorKind, Write},
+    fs,
     path::{Path, PathBuf},
 };
-use tempfile::NamedTempFile;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Library {
     pub series: Vec<Series>,
-    last_id: u64,
+    pub categories: Vec<Category>,
+    pub revision: u64,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+impl Library {
+    /// Category names assigned to `series`, in the library's category order.
+    pub fn category_names<'a>(&'a self, series: &'a Series) -> Vec<&'a str> {
+        self.categories
+            .iter()
+            .filter(|category| series.categories.contains(&category.id))
+            .map(|category| category.name.as_str())
+            .collect()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Category {
+    pub id: u64,
+    pub name: String,
+    pub order: i64,
+    pub flags: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Series {
     pub id: u64,
     pub title: String,
     pub author: String,
     pub description: String,
     pub favorite: bool,
-    pub category: String,
+    pub categories: Vec<u64>,
     pub chapters: Vec<Chapter>,
-    pub path: PathBuf,
+    pub path: Option<PathBuf>,
+    pub source: Option<String>,
+    pub source_name: String,
+    pub url: Option<String>,
+    pub trackers: Vec<Track>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chapter {
     pub id: u64,
     pub name: String,
-    pub pages: usize,
+    pub pages: u32,
     pub page: usize,
     pub read: bool,
     pub bookmark: bool,
     pub last_read: i64,
     pub added: i64,
-    pub path: PathBuf,
+    pub read_duration: i64,
+    pub path: Option<PathBuf>,
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Track {
+    pub sync_id: i64,
+    pub remote_id: i64,
+    pub library_id: i64,
+    pub title: String,
+    pub remote_url: String,
+    pub last_chapter_read: f64,
+    pub total_chapters: i64,
+    pub score: f64,
+    pub status: i64,
+    pub started: i64,
+    pub finished: i64,
+    pub private: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -57,51 +97,27 @@ pub struct Store {
 impl Store {
     pub fn open(home: PathBuf) -> Result<Self> {
         fs::create_dir_all(&home)?;
-        let store = Self { home };
-        store.snapshot()?;
-        Ok(store)
+        db::ensure(&home)?;
+        Ok(Self { home })
     }
 
-    fn lock(&self) -> Result<File> {
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(self.home.join("library.lock"))?;
-        lock.lock()?;
-        Ok(lock)
+    fn edit<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        db::write(&self.home, f)
     }
 
-    fn load(&self) -> Result<Library> {
-        match fs::read(self.home.join("library.json")) {
-            Ok(data) => serde_json::from_slice(&data).context("Data pustaka rusak"),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Library::default()),
-            Err(e) => Err(e.into()),
-        }
+    pub fn revision(&self) -> Result<u64> {
+        db::revision(&self.home)
     }
 
     pub fn snapshot(&self) -> Result<Library> {
-        let _lock = self.lock()?;
-        self.load()
-    }
-
-    // The lock belongs to a stable sibling. Atomic replacement changes the data file's identity.
-    fn edit(&self, f: impl FnOnce(&mut Library) -> Result<()>) -> Result<()> {
-        let _lock = self.lock()?;
-        let mut library = self.load()?;
-        f(&mut library)?;
-        let mut file = NamedTempFile::new_in(&self.home)?;
-        file.write_all(&serde_json::to_vec(&library)?)?;
-        file.as_file().sync_all()?;
-        file.persist(self.home.join("library.json"))?;
-        Ok(())
+        db::snapshot(&self.home)
     }
 
     pub fn import(&self, path: &Path) -> Result<Report> {
         let mut report = Report::default();
         let series = scan::series(path, &mut report.warnings)?;
-        self.edit(|lib| lib.merge(series, &mut report))?;
+        let now = chrono::Utc::now().timestamp_millis();
+        self.edit(|tx| db::merge_scanned(tx, series, &mut report, now, None))?;
         Ok(report)
     }
 
@@ -113,7 +129,11 @@ impl Store {
 
     pub fn rescan(&self) -> Result<Report> {
         let series = self.snapshot()?.series;
-        self.scan_all(series.into_iter().map(|s| (Some(s.id), s.path)))
+        self.scan_all(
+            series
+                .into_iter()
+                .filter_map(|s| Some((Some(s.id), s.path?))),
+        )
     }
 
     fn scan_all(&self, paths: impl Iterator<Item = (Option<u64>, PathBuf)>) -> Result<Report> {
@@ -127,17 +147,10 @@ impl Store {
             }
         }
         if !scanned.is_empty() {
-            self.edit(|lib| {
+            let now = chrono::Utc::now().timestamp_millis();
+            self.edit(|tx| {
                 for (id, s) in scanned {
-                    // A simultaneous removal must not be undone by a rescan.
-                    if id.is_none()
-                        || lib
-                            .series
-                            .iter()
-                            .any(|old| Some(old.id) == id && old.path == s.path)
-                    {
-                        lib.merge(s, &mut report)?;
-                    }
+                    db::merge_scanned(tx, s, &mut report, now, id)?;
                 }
                 Ok(())
             })?;
@@ -146,116 +159,35 @@ impl Store {
     }
 
     pub fn update_progress(&self, chapter_id: u64, page: usize) -> Result<()> {
-        self.edit(|lib| {
-            let ch = lib.chapter(chapter_id)?;
-            ensure!((1..=ch.pages).contains(&page), "Nomor halaman tidak valid");
-            ch.page = page;
-            ch.read |= page == ch.pages;
-            ch.last_read = chrono::Utc::now().timestamp_millis();
-            Ok(())
-        })
-    }
-    pub fn set_read(&self, chapter_id: u64, read: bool) -> Result<()> {
-        self.edit(|lib| {
-            let ch = lib.chapter(chapter_id)?;
-            ch.read = read;
-            if !read {
-                ch.page = 0;
-                ch.last_read = 0;
-            }
-            Ok(())
-        })
-    }
-    pub fn set_bookmark(&self, chapter_id: u64, bookmark: bool) -> Result<()> {
-        self.edit(|lib| {
-            lib.chapter(chapter_id)?.bookmark = bookmark;
-            Ok(())
-        })
-    }
-    pub fn set_favorite(&self, series_id: u64, favorite: bool) -> Result<()> {
-        self.edit(|lib| {
-            lib.series_mut(series_id)?.favorite = favorite;
-            Ok(())
-        })
-    }
-    pub fn set_category(&self, series_id: u64, category: &str) -> Result<()> {
-        self.edit(|lib| {
-            lib.series_mut(series_id)?.category = category.trim().into();
-            Ok(())
-        })
-    }
-    pub fn remove(&self, series_id: u64) -> Result<()> {
-        self.edit(|lib| {
-            let idx = lib
-                .series
-                .iter()
-                .position(|s| s.id == series_id)
-                .context("Seri tidak ditemukan")?;
-            lib.series.remove(idx);
-            Ok(())
-        })
-    }
-}
-
-impl Library {
-    fn chapter(&mut self, id: u64) -> Result<&mut Chapter> {
-        self.series
-            .iter_mut()
-            .flat_map(|s| &mut s.chapters)
-            .find(|c| c.id == id)
-            .context("Bab tidak ditemukan")
-    }
-    fn series_mut(&mut self, id: u64) -> Result<&mut Series> {
-        self.series
-            .iter_mut()
-            .find(|s| s.id == id)
-            .context("Seri tidak ditemukan")
-    }
-
-    fn next_id(&mut self) -> Result<u64> {
-        self.last_id = self.last_id.checked_add(1).context("ID habis")?;
-        Ok(self.last_id)
-    }
-
-    fn merge(&mut self, mut scanned: Series, report: &mut Report) -> Result<()> {
-        let mut previous = HashMap::new();
-        let index = self.series.iter().position(|s| s.path == scanned.path);
-        if let Some(i) = index {
-            let old = &mut self.series[i];
-            scanned.id = old.id;
-            scanned.favorite = old.favorite;
-            scanned.category = std::mem::take(&mut old.category);
-            for ch in old.chapters.drain(..) {
-                previous.insert(ch.path.clone(), ch);
-            }
-        } else {
-            scanned.id = self.next_id()?;
-        }
         let now = chrono::Utc::now().timestamp_millis();
-        for ch in &mut scanned.chapters {
-            if let Some(mut old) = previous.remove(&ch.path) {
-                old.name = std::mem::take(&mut ch.name);
-                old.pages = ch.pages;
-                old.page = old.page.min(old.pages);
-                *ch = old;
-            } else {
-                ch.added = now;
-                ch.id = self.next_id()?;
-                report.added += 1;
-            }
-        }
-        // A disconnected disk or a corrupt archive should never erase reading history.
-        for ch in previous.into_values() {
-            report
-                .warnings
-                .push(format!("Bab tidak tersedia: {}", ch.path.display()));
-            scanned.chapters.push(ch);
-        }
-        scan::sort_chapters(&mut scanned.chapters);
-        match index {
-            Some(i) => self.series[i] = scanned,
-            None => self.series.push(scanned),
-        }
-        Ok(())
+        self.edit(|tx| db::update_progress(tx, chapter_id, page, now))
+    }
+
+    pub fn set_read(&self, chapter_id: u64, read: bool) -> Result<()> {
+        self.edit(|tx| db::set_read(tx, chapter_id, read))
+    }
+
+    pub fn set_bookmark(&self, chapter_id: u64, bookmark: bool) -> Result<()> {
+        self.edit(|tx| db::set_bookmark(tx, chapter_id, bookmark))
+    }
+
+    pub fn set_favorite(&self, series_id: u64, favorite: bool) -> Result<()> {
+        self.edit(|tx| db::set_favorite(tx, series_id, favorite))
+    }
+
+    pub fn set_category(&self, series_id: u64, category: &str) -> Result<()> {
+        self.edit(|tx| db::set_category(tx, series_id, category))
+    }
+
+    pub fn add_category(&self, series_id: u64, name: &str) -> Result<u64> {
+        self.edit(|tx| db::add_category(tx, series_id, name))
+    }
+
+    pub fn remove_category(&self, series_id: u64, category_id: u64) -> Result<()> {
+        self.edit(|tx| db::remove_category(tx, series_id, category_id))
+    }
+
+    pub fn remove(&self, series_id: u64) -> Result<()> {
+        self.edit(|tx| db::remove(tx, series_id))
     }
 }

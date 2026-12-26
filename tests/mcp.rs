@@ -173,9 +173,10 @@ fn library_edits_persist_across_processes_without_exposing_paths() -> anyhow::Re
         c
     );
     assert_eq!(r[10]["result"]["structuredContent"]["total"], 0);
-    let updated = &store.snapshot()?.series[0];
+    let snapshot = store.snapshot()?;
+    let updated = &snapshot.series[0];
     assert!(updated.favorite && updated.chapters[0].bookmark && updated.chapters[0].read);
-    assert_eq!(updated.category, "Favorit");
+    assert_eq!(snapshot.category_names(updated), vec!["Favorit"]);
     assert_eq!(updated.chapters[0].page, 1);
     Ok(())
 }

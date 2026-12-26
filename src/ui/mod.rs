@@ -85,7 +85,7 @@ struct AppState {
     work: Option<Work>,
     message: Option<(String, Instant)>,
     last_check: Instant,
-    modified: Option<std::time::SystemTime>,
+    revision: u64,
 }
 
 pub struct App {
@@ -98,6 +98,7 @@ impl App {
     pub fn new(ctx: &Context, store: Store, home: PathBuf) -> Result<Self> {
         let home = std::path::absolute(home)?;
         let data = Arc::new(store.snapshot()?);
+        let revision = data.revision;
         let prefs: Prefs = fs::read(home.join("settings.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -124,7 +125,7 @@ impl App {
             work: None,
             message: None,
             last_check: Instant::now(),
-            modified: None,
+            revision,
         };
         if let Some(path) = std::env::args_os()
             .nth(1)
@@ -157,7 +158,7 @@ impl AppState {
     }
     fn details(&mut self, s: &Series) {
         self.detail = Some(s.id);
-        self.edit = s.category.clone();
+        self.edit.clear();
         self.confirm = false;
         self.marked = false;
     }
@@ -165,17 +166,13 @@ impl AppState {
         self.message = Some((message.into(), Instant::now()));
     }
     fn refresh(&mut self) {
-        self.modified = self.modified_at();
         match self.store.snapshot() {
-            Ok(data) => self.data = Arc::new(data),
+            Ok(data) => {
+                self.revision = data.revision;
+                self.data = Arc::new(data);
+            }
             Err(e) => self.notify(format!("{e:#}")),
         }
-    }
-    fn modified_at(&self) -> Option<std::time::SystemTime> {
-        fs::metadata(self.home.join("library.json"))
-            .ok()?
-            .modified()
-            .ok()
     }
     fn change(&mut self, result: Result<()>) {
         match result {
@@ -216,7 +213,9 @@ impl AppState {
                 self.extensions = extensions::State::default();
                 self.notify("Suwayomi berhenti. Periksa suwayomi-data/server.log.");
             }
-            if self.modified != self.modified_at() {
+            if let Ok(revision) = self.store.revision()
+                && revision != self.revision
+            {
                 self.refresh();
             }
         }

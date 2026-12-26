@@ -24,7 +24,7 @@ impl Reader {
     }
     fn load(&mut self, c: &Chapter) {
         self.chapter = c.id;
-        self.seek(c.page.clamp(1, c.pages));
+        self.seek(c.page.clamp(1, c.pages as usize));
         self.saved = 0;
         self.retry_at = 0.;
     }
@@ -36,7 +36,7 @@ impl AppState {
         self.reader = Some(Reader {
             series: s.id,
             chapter: c.id,
-            page: c.page.clamp(1, c.pages),
+            page: c.page.clamp(1, c.pages as usize),
             saved: 0,
             retry_at: 0.,
             zoom: 1.,
@@ -57,7 +57,7 @@ impl AppState {
             return;
         };
         let c = &s.chapters[index];
-        r.page = r.page.clamp(1, c.pages);
+        r.page = r.page.clamp(1, c.pages as usize);
         let mut exit = ctx.input(|i| i.key_pressed(Key::Escape));
         let mut fullscreen = ctx.input(|i| i.key_pressed(Key::F11));
         if ctx.input(|i| i.key_pressed(Key::Tab)) {
@@ -123,7 +123,7 @@ impl AppState {
                         ui.spacing_mut().slider_width =
                             (ui.available_width() - 490.).clamp(85., 440.);
                         if ui
-                            .add(Slider::new(&mut n, 1..=c.pages).show_value(false))
+                            .add(Slider::new(&mut n, 1..=c.pages as usize).show_value(false))
                             .changed()
                         {
                             r.seek(n);
@@ -196,10 +196,10 @@ impl AppState {
             r.seek(1);
         }
         if key(Key::End) {
-            r.seek(c.pages);
+            r.seek(c.pages as usize);
         }
         if let Some(right) = flip {
-            r.seek(turn(r.page, c.pages, right, mode));
+            r.seek(turn(r.page, c.pages as usize, right, mode));
         }
         let mut shown = false;
         let mut click = None;
@@ -275,7 +275,7 @@ impl AppState {
             }
         }
         if let Some(right) = click {
-            r.seek(turn(r.page, c.pages, right, mode));
+            r.seek(turn(r.page, c.pages as usize, right, mode));
             ctx.request_repaint();
         }
         self.reader = Some(r);
@@ -335,7 +335,7 @@ impl AppState {
             }
         };
         let height = width / tex.aspect_ratio();
-        if r.page == c.pages {
+        if r.page == c.pages as usize {
             r.offset = r.offset.min((height - area.height()).max(0.));
         } else if r.offset >= height {
             r.offset -= height;
@@ -344,7 +344,7 @@ impl AppState {
             return false;
         }
         let mut y = area.top() - r.offset;
-        for n in r.page..=c.pages.min(r.page + 5) {
+        for n in r.page..=(c.pages as usize).min(r.page + 5) {
             if y >= area.bottom() {
                 break;
             }

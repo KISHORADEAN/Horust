@@ -1,8 +1,12 @@
-use super::*;
+use super::{Chapter, Series};
+use anyhow::{Context, Result, ensure};
 use image::{DynamicImage, ImageReader, Limits};
+use serde::Deserialize;
 use std::{
     cmp::Ordering,
+    fs::{self, File},
     io::{BufReader, Cursor, Read},
+    path::{Path, PathBuf},
 };
 use zip::ZipArchive;
 
@@ -50,7 +54,12 @@ fn by_path(a: &Path, b: &Path) -> Ordering {
 }
 
 pub(super) fn sort_chapters(chapters: &mut [Chapter]) {
-    chapters.sort_by(|a, b| by_path(&a.path, &b.path))
+    chapters.sort_by(|a, b| match (&a.path, &b.path) {
+        (Some(a), Some(b)) => by_path(a, b),
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    })
 }
 
 fn extension(path: &Path) -> String {
@@ -113,7 +122,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DynamicImage> {
     Ok(reader.decode()?)
 }
 
-// Only keep the chapter count in library.json. Page names come from local directory
+// Only keep the chapter count in the database. Page names come from local directory
 // entries or the ZIP central directory, never from caller-provided paths.
 #[derive(Default)]
 struct Index {
@@ -222,8 +231,8 @@ impl Index {
         };
         Ok(Chapter {
             name: title,
-            pages: self.pages.len(),
-            path: path.into(),
+            pages: self.pages.len() as u32,
+            path: Some(path.into()),
             ..Default::default()
         })
     }
@@ -274,14 +283,15 @@ pub(super) fn series(path: &Path, warnings: &mut Vec<String>) -> Result<Series> 
         author: info.writer,
         description: info.summary,
         chapters,
-        path,
+        path: Some(path),
         ..Default::default()
     })
 }
 
 impl Series {
     pub fn cover(&self) -> Result<DynamicImage> {
-        let mut index = Index::open(&self.path)?;
+        let path = self.path.as_deref().context("Sampul tidak tersedia")?;
+        let mut index = Index::open(path)?;
         if let Some(cover) = index.cover.take()
             && let Ok(image) = index
                 .read(cover, MAX_IMAGE)
@@ -299,10 +309,14 @@ impl Series {
 impl Chapter {
     pub fn image(&self, page: usize) -> Result<DynamicImage> {
         ensure!(
-            (1..=self.pages).contains(&page),
+            page >= 1 && page <= self.pages as usize,
             "Nomor halaman tidak valid"
         );
-        let mut index = Index::open(&self.path)?;
+        let path = self
+            .path
+            .as_deref()
+            .context("Bab belum tersedia secara lokal")?;
+        let mut index = Index::open(path)?;
         let file = index
             .pages
             .get(page - 1)

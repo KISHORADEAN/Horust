@@ -223,10 +223,9 @@ impl AppState {
             return;
         }
         let categories = data
-            .series
+            .categories
             .iter()
-            .map(|s| s.category.as_str())
-            .filter(|c| !c.is_empty())
+            .map(|c| c.name.as_str())
             .collect::<BTreeSet<_>>();
         if !categories.contains(self.category.as_str()) {
             self.category.clear();
@@ -267,7 +266,7 @@ impl AppState {
         });
         list.retain(|s| {
             let done = s.chapters.iter().all(|c| c.read);
-            (self.category.is_empty() || s.category == self.category)
+            (self.category.is_empty() || data.category_names(s).contains(&self.category.as_str()))
                 && (self.filter == 0 || (self.filter == 2) == done)
         });
         list.sort_by_cached_key(|s| s.title.to_lowercase());
@@ -373,8 +372,9 @@ impl AppState {
                                 FontId::proportional(16.),
                                 ui.visuals().text_color(),
                             );
-                            let sub = if !s.category.is_empty() {
-                                format!("{} bab  •  {}", s.chapters.len(), s.category)
+                            let first = data.category_names(s).into_iter().next();
+                            let sub = if let Some(category) = first {
+                                format!("{} bab  •  {category}", s.chapters.len())
                             } else {
                                 format!("{} bab", s.chapters.len())
                             };
@@ -484,7 +484,16 @@ impl AppState {
                 {
                     self.open_chapter(s, c);
                 }
-                short(ui, &s.path.to_string_lossy(), 12., dim(ui));
+                let data = self.data.clone();
+                let names = data.category_names(s).join(", ");
+                if !names.is_empty() {
+                    note(ui, format!("Kategori: {names}"));
+                }
+                if let Some(path) = &s.path {
+                    short(ui, &path.to_string_lossy(), 12., dim(ui));
+                } else if !s.source_name.is_empty() {
+                    short(ui, &s.source_name, 12., dim(ui));
+                }
             });
         });
         ui.add_space(12.);

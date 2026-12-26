@@ -90,7 +90,7 @@ fn rescan_preserves_progress_and_rejects_invalid_edits() -> Result<()> {
     assert_eq!(library.series.len(), 1);
     let series = &library.series[0];
     assert_eq!(series.id, first.id);
-    assert_eq!(series.category, "Fiksi");
+    assert_eq!(library.category_names(series), vec!["Fiksi"]);
     assert!(series.favorite);
     assert_ne!(series.chapters[0].id, ch.id);
     let saved = &series.chapters[1];
@@ -154,5 +154,425 @@ fn single_archive_metadata_and_oversized_pages() -> Result<()> {
     assert_eq!(book.title, "Gelap");
     assert_eq!(book.chapters[0].name, "Hujan");
     assert!(book.chapters[0].image(1).is_err());
+    Ok(())
+}
+
+fn write_json(home: &Path, value: &serde_json::Value) {
+    fs::create_dir_all(home).unwrap();
+    fs::write(
+        home.join("library.json"),
+        serde_json::to_vec(value).unwrap(),
+    )
+    .unwrap();
+}
+
+fn legacy_series(
+    id: u64,
+    title: &str,
+    category: &str,
+    path: &str,
+    chapter_id: u64,
+) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "title": title,
+        "author": "",
+        "description": "",
+        "favorite": false,
+        "category": category,
+        "chapters": [{
+            "id": chapter_id,
+            "name": "Bab",
+            "pages": 5,
+            "page": 0,
+            "read": false,
+            "bookmark": false,
+            "last_read": 0,
+            "added": 1,
+            "path": path,
+        }],
+        "path": path,
+    })
+}
+
+fn backup_files(home: &Path) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = fs::read_dir(home.join("backups"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn migrates_legacy_json_with_backup_and_preserves_ids() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("data");
+    let legacy = serde_json::json!({
+        "series": [
+            {
+                "id": 3,
+                "title": "Lama",
+                "author": "Penulis",
+                "description": "Deskripsi",
+                "favorite": true,
+                "category": " Fiksi ",
+                "chapters": [{
+                    "id": 7,
+                    "name": "Bab Lama",
+                    "pages": 5,
+                    "page": 3,
+                    "read": false,
+                    "bookmark": true,
+                    "last_read": 123,
+                    "added": 111,
+                    "path": "/x"
+                }],
+                "path": "/seri-a"
+            },
+            {
+                "id": 2,
+                "title": "Lain",
+                "author": "",
+                "description": "",
+                "favorite": false,
+                "category": "",
+                "chapters": [{
+                    "id": 4,
+                    "name": "Bab Lain",
+                    "pages": 2,
+                    "page": 0,
+                    "read": true,
+                    "bookmark": false,
+                    "last_read": 50,
+                    "added": 40,
+                    "path": "/y"
+                }],
+                "path": "/seri-b"
+            }
+        ],
+        "last_id": 7
+    });
+    write_json(&home, &legacy);
+    let original = fs::read(home.join("library.json"))?;
+    let store = Store::open(home.clone())?;
+    let backups = backup_files(&home);
+    assert_eq!(backups.len(), 1);
+    assert!(
+        backups[0]
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("library-v1-")
+    );
+    assert_eq!(fs::read(&backups[0])?, original);
+    assert_eq!(fs::read(home.join("library.json"))?, original);
+    assert!(home.join("library.db").exists());
+    let library = store.snapshot()?;
+    assert_eq!(library.revision, 0);
+    assert_eq!(library.series.len(), 2);
+    assert_eq!(library.series[0].id, 2);
+    assert_eq!(library.series[1].id, 3);
+    let s = &library.series[1];
+    assert_eq!(s.title, "Lama");
+    assert_eq!(s.author, "Penulis");
+    assert_eq!(s.description, "Deskripsi");
+    assert!(s.favorite);
+    assert_eq!(s.path, Some("/seri-a".into()));
+    assert_eq!(library.category_names(s), vec!["Fiksi"]);
+    let ch = &s.chapters[0];
+    assert_eq!(ch.id, 7);
+    assert_eq!(ch.name, "Bab Lama");
+    assert_eq!(ch.pages, 5);
+    assert_eq!(ch.page, 3);
+    assert!(!ch.read && ch.bookmark);
+    assert_eq!((ch.last_read, ch.added), (123, 111));
+    assert_eq!(ch.path, Some("/x".into()));
+    let uncategorised = &library.series[0];
+    assert!(uncategorised.categories.is_empty());
+    assert!(library.category_names(uncategorised).is_empty());
+    assert_eq!(uncategorised.chapters[0].page, 0);
+    assert!(uncategorised.chapters[0].read);
+
+    let second = Store::open(home.clone())?;
+    assert_eq!(backup_files(&home).len(), 1);
+    assert_eq!(second.snapshot()?.revision, 0);
+
+    let book = tmp.path().join("Baru");
+    pages(&book)?;
+    let report = store.import(&book)?;
+    assert_eq!(report.added, 1);
+    let after = store.snapshot()?;
+    let added = after.series.iter().find(|s| s.title == "Baru").unwrap();
+    assert!(added.id > 7);
+    assert!(added.chapters[0].id > 7);
+    Ok(())
+}
+
+#[test]
+fn corrupt_json_leaves_no_database_or_backup() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("data");
+    fs::create_dir_all(&home)?;
+    let path = home.join("library.json");
+    fs::write(&path, b"{ invalid").unwrap();
+    assert!(Store::open(home.clone()).is_err());
+    assert!(!home.join("library.db").exists());
+    assert!(!home.join("backups").exists() || backup_files(&home).is_empty());
+    assert_eq!(fs::read(&path)?, b"{ invalid");
+    Ok(())
+}
+
+#[test]
+fn failed_migration_rolls_back_publishing() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("data");
+    let legacy = serde_json::json!({
+        "series": [
+            {
+                "id": 1, "title": "A", "author": "", "description": "", "favorite": false,
+                "category": "", "path": "/a",
+                "chapters": [{
+                    "id": 7, "name": "Bab", "pages": 1, "page": 0, "read": false,
+                    "bookmark": false, "last_read": 0, "added": 1, "path": "/a"
+                }]
+            },
+            {
+                "id": 2, "title": "B", "author": "", "description": "", "favorite": false,
+                "category": "", "path": "/b",
+                "chapters": [{
+                    "id": 7, "name": "Bab", "pages": 1, "page": 0, "read": false,
+                    "bookmark": false, "last_read": 0, "added": 1, "path": "/b"
+                }]
+            }
+        ],
+        "last_id": 7
+    });
+    write_json(&home, &legacy);
+    let original = fs::read(home.join("library.json"))?;
+    assert!(Store::open(home.clone()).is_err());
+    assert!(!home.join("library.db").exists());
+    assert!(fs::read_dir(&home)?.flatten().all(|entry| {
+        !entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("library.db.tmp-")
+    }));
+    assert_eq!(fs::read(home.join("library.json"))?, original);
+    let backups = backup_files(&home);
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read(&backups[0])?, original);
+    Ok(())
+}
+
+#[test]
+fn concurrent_first_open_migrates_once() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("data");
+    let legacy = serde_json::json!({
+        "series": [legacy_series(1, "Satu", "Fiksi", "/a", 2)],
+        "last_id": 2
+    });
+    write_json(&home, &legacy);
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let home = home.clone();
+        let barrier = barrier.clone();
+        handles.push(thread::spawn(move || {
+            barrier.wait();
+            Store::open(home).and_then(|store| store.snapshot())
+        }));
+    }
+    let snapshots: Vec<_> = handles
+        .into_iter()
+        .map(|handle| handle.join().unwrap())
+        .collect::<Result<Vec<_>>>()?;
+    assert!(snapshots.windows(2).all(|pair| pair[0] == pair[1]));
+    assert!(home.join("library.db").exists());
+    assert_eq!(backup_files(&home).len(), 1);
+    assert_eq!(snapshots[0].series[0].chapters[0].id, 2);
+    Ok(())
+}
+
+#[test]
+fn newer_schema_is_refused_without_writes() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("data");
+    let store = Store::open(home.clone())?;
+    drop(store);
+    {
+        let conn = rusqlite::Connection::open(home.join("library.db"))?;
+        conn.execute_batch("PRAGMA user_version = 2;")?;
+    }
+    let original = fs::read(home.join("library.db"))?;
+    let error = Store::open(home.clone()).unwrap_err().to_string();
+    assert!(
+        error.contains("versi") || error.contains("Versi"),
+        "{error}"
+    );
+    assert_eq!(fs::read(home.join("library.db"))?, original);
+    Ok(())
+}
+
+#[test]
+fn library_json_is_never_touched_after_migration() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("data");
+    let book = tmp.path().join("Lama");
+    pages(&book)?;
+    let canonical = fs::canonicalize(&book)?;
+    let legacy = serde_json::json!({
+        "series": [{
+            "id": 1, "title": "Lama", "author": "", "description": "", "favorite": false,
+            "category": "Fiksi", "path": canonical, "chapters": [{
+                "id": 2, "name": "Lama", "pages": 2, "page": 0, "read": false,
+                "bookmark": false, "last_read": 0, "added": 1, "path": canonical
+            }]
+        }],
+        "last_id": 2
+    });
+    write_json(&home, &legacy);
+    let store = Store::open(home.clone())?;
+    let json = home.join("library.json");
+    let original = fs::read(&json)?;
+    let modified = fs::metadata(&json)?.modified()?;
+    let backup = backup_files(&home).pop().unwrap();
+    let backup_bytes = fs::read(&backup)?;
+
+    let second = tmp.path().join("Kedua");
+    pages(&second)?;
+    let report = store.import(&second)?;
+    assert_eq!(report.added, 1);
+    let snapshot = store.snapshot()?;
+    let old = snapshot.series.iter().find(|s| s.title == "Lama").unwrap();
+    let new = snapshot.series.iter().find(|s| s.title == "Kedua").unwrap();
+    store.update_progress(old.chapters[0].id, 1)?;
+    store.set_read(old.chapters[0].id, true)?;
+    store.set_bookmark(old.chapters[0].id, true)?;
+    store.set_favorite(old.id, true)?;
+    store.set_category(old.id, "Baru")?;
+    let added = store.add_category(old.id, "Tambahan")?;
+    store.remove_category(old.id, added)?;
+    store.rescan()?;
+    store.remove(new.id)?;
+
+    assert_eq!(fs::read(&json)?, original);
+    assert_eq!(fs::metadata(&json)?.modified()?, modified);
+    assert_eq!(backup_files(&home), vec![backup.clone()]);
+    assert_eq!(fs::read(&backup)?, backup_bytes);
+
+    let fresh = tmp.path().join("segar");
+    let store = Store::open(fresh.clone())?;
+    assert!(!fresh.join("library.json").exists());
+    let mut revision = store.revision()?;
+    assert_eq!(revision, 0);
+    let book = tmp.path().join("Segar");
+    pages(&book)?;
+    let mut check = |store: &Store| -> Result<()> {
+        let now = store.revision()?;
+        assert!(now > revision);
+        revision = now;
+        Ok(())
+    };
+    store.import(&book)?;
+    check(&store)?;
+    let snapshot = store.snapshot()?;
+    let s = &snapshot.series[0];
+    let c = &s.chapters[0];
+    store.update_progress(c.id, 1)?;
+    check(&store)?;
+    store.set_read(c.id, false)?;
+    check(&store)?;
+    store.set_bookmark(c.id, true)?;
+    check(&store)?;
+    store.set_favorite(s.id, true)?;
+    check(&store)?;
+    store.set_category(s.id, "Fiksi")?;
+    check(&store)?;
+    let category = store.add_category(s.id, "Lagi")?;
+    check(&store)?;
+    store.remove_category(s.id, category)?;
+    check(&store)?;
+    store.rescan()?;
+    check(&store)?;
+    store.remove(s.id)?;
+    check(&store)?;
+    assert!(!fresh.join("library.json").exists());
+    Ok(())
+}
+
+#[test]
+fn category_membership_operations() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("data");
+    let book = tmp.path().join("Buku");
+    pages(&book)?;
+    let store = Store::open(home.clone())?;
+    store.import(&book)?;
+    let snapshot = store.snapshot()?;
+    let id = snapshot.series[0].id;
+
+    store.set_category(id, "  Fiksi  ")?;
+    let mut lib = store.snapshot()?;
+    assert_eq!(lib.category_names(&lib.series[0]), vec!["Fiksi"]);
+    let fiksi = lib.categories[0].id;
+
+    let aksi = store.add_category(id, "  Aksi ")?;
+    lib = store.snapshot()?;
+    assert_eq!(lib.category_names(&lib.series[0]), vec!["Fiksi", "Aksi"]);
+    assert_eq!(store.add_category(id, "Fiksi")?, fiksi);
+    assert_eq!(lib.categories.len(), 2);
+    assert!(store.add_category(id, "   ").is_err());
+    let error = store.add_category(id, "  ").unwrap_err().to_string();
+    assert!(error.contains("Nama kategori kosong"), "{error}");
+
+    let lain = store.add_category(id, "Lain")?;
+    lib = store.snapshot()?;
+    assert_eq!(lib.categories.len(), 3);
+    store.remove_category(id, fiksi)?;
+    lib = store.snapshot()?;
+    assert_eq!(lib.category_names(&lib.series[0]), vec!["Aksi", "Lain"]);
+    assert!(lib.categories.iter().any(|c| c.id == fiksi));
+    assert_eq!(
+        lib.categories
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Fiksi", "Aksi", "Lain"]
+    );
+
+    store.set_category(id, "Baru")?;
+    lib = store.snapshot()?;
+    assert_eq!(lib.category_names(&lib.series[0]), vec!["Baru"]);
+    store.set_category(id, "   ")?;
+    lib = store.snapshot()?;
+    assert!(lib.category_names(&lib.series[0]).is_empty());
+
+    let missing = 999_999;
+    for error in [
+        store.set_category(missing, "X").unwrap_err(),
+        store.add_category(missing, "X").unwrap_err(),
+        store.remove_category(missing, aksi).unwrap_err(),
+    ] {
+        assert!(
+            error.to_string().contains("Seri tidak ditemukan"),
+            "{error:#}"
+        );
+    }
+
+    store.add_category(id, "Aksi")?;
+    store.remove(id)?;
+    let conn = rusqlite::Connection::open(home.join("library.db"))?;
+    let rows: i64 = conn.query_row("SELECT COUNT(*) FROM series_categories", [], |row| {
+        row.get(0)
+    })?;
+    assert_eq!(rows, 0);
+    let categories: i64 =
+        conn.query_row("SELECT COUNT(*) FROM categories", [], |row| row.get(0))?;
+    assert_eq!(categories, 4);
+    let _ = lain;
     Ok(())
 }

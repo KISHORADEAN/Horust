@@ -110,7 +110,7 @@ fn tall_page_retains_width_across_texture_boundaries() {
         .save(dir.path().join("1.png"))
         .unwrap();
     let chapter = Chapter {
-        path: dir.path().to_owned(),
+        path: Some(dir.path().to_owned()),
         pages: 1,
         ..Default::default()
     };
@@ -167,9 +167,8 @@ fn failed_save_retries_after_backoff_without_turning_page() {
     let data = app.data.clone();
     let s = &data.series[0];
     app.open_chapter(s, &s.chapters[0]);
-    let library = home.join("library.json");
-    let backup = fs::read(&library).unwrap();
-    fs::write(&library, b"invalid").unwrap();
+    let lock = rusqlite::Connection::open(home.join("library.db")).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     for _ in 0..100 {
         frame(&ctx, &mut app, vec![]);
         if app.message.is_some() {
@@ -177,11 +176,26 @@ fn failed_save_retries_after_backoff_without_turning_page() {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(app.message.as_ref().unwrap().0.contains("Progres gagal"));
-    fs::write(library, backup).unwrap();
-    frame(&ctx, &mut app, vec![]);
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Progres gagal disimpan")
+    );
     assert_eq!(store.snapshot().unwrap().series[0].chapters[0].page, 0);
-    let later = ctx.input(|i| i.time) + 3.;
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+    let now = ctx.input(|i| i.time);
+    let _ = ctx.run(
+        RawInput {
+            time: Some(now),
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    );
+    assert_eq!(store.snapshot().unwrap().series[0].chapters[0].page, 0);
+    let later = now + 3.;
     let _ = ctx.run(
         RawInput {
             time: Some(later),

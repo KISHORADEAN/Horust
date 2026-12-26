@@ -90,7 +90,7 @@ impl Client {
             .series
             .iter()
             .flat_map(|s| &s.chapters)
-            .find(|c| c.path == path)
+            .find(|c| c.path.as_deref() == Some(path.as_path()))
             .map(|c| c.id)
             .context("Bab gagal diimpor")
     }

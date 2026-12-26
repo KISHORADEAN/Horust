@@ -263,7 +263,7 @@ pub fn download(entry: &Entry, auth: Auth<'_>, dir: &Path) -> Result<PathBuf> {
     io::copy(&mut reader, &mut file).context("Gagal membaca unduhan (maksimal 512 MiB)")?;
     // Check the first page with the reader's archive and image limits before publishing.
     crate::Chapter {
-        path: file.path().to_owned(),
+        path: Some(file.path().to_owned()),
         pages: 1,
         ..Default::default()
     }

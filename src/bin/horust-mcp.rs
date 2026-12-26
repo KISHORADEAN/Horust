@@ -84,7 +84,7 @@ fn tools(read_only: bool) -> Vec<Value> {
     tools
 }
 
-use horust::{Chapter, Series, Store};
+use horust::{Chapter, Library, Series, Store};
 
 // Validate the same subset of JSON Schema used in the catalog.
 fn valid(args: &Value, schema: &Value) -> bool {
@@ -111,8 +111,9 @@ fn valid(args: &Value, schema: &Value) -> bool {
 }
 
 // Only include public metadata. Serialized Store types also contain local paths.
-fn summary(s: &Series) -> Value {
-    json!({"series_id":s.id,"title":s.title,"author":s.author,"category":s.category,
+fn summary(library: &Library, s: &Series) -> Value {
+    let category = library.category_names(s).into_iter().next().unwrap_or("");
+    json!({"series_id":s.id,"title":s.title,"author":s.author,"category":category,
     "favorite":s.favorite,"chapter_count":s.chapters.len()})
 }
 
@@ -135,9 +136,13 @@ fn execute(store: &Store, name: &str, a: &Value) -> anyhow::Result<Value> {
                 .iter()
                 .filter(|s| {
                     query.is_empty()
-                        || [&s.title, &s.author, &s.category]
+                        || [&s.title, &s.author]
                             .iter()
                             .any(|field| field.to_lowercase().contains(&query))
+                        || library
+                            .category_names(s)
+                            .iter()
+                            .any(|category| category.to_lowercase().contains(&query))
                 })
                 .collect();
             let total = matches.len();
@@ -145,7 +150,7 @@ fn execute(store: &Store, name: &str, a: &Value) -> anyhow::Result<Value> {
                 .into_iter()
                 .skip(offset)
                 .take(limit)
-                .map(summary)
+                .map(|s| summary(&library, s))
                 .collect();
             return Ok(json!({"total":total,"series":series}));
         }
@@ -156,7 +161,7 @@ fn execute(store: &Store, name: &str, a: &Value) -> anyhow::Result<Value> {
                 .iter()
                 .find(|s| s.id == series_id)
                 .ok_or_else(|| anyhow::anyhow!("Series not found"))?;
-            let mut result = summary(s);
+            let mut result = summary(&library, s);
             result["description"] = json!(s.description);
             result["chapters"] = Value::Array(
                 s.chapters

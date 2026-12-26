@@ -26,6 +26,7 @@ ring = "0.17"
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
 prost = { version = "0.14.6", features = ["derive"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
