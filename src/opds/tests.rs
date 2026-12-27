@@ -154,6 +154,28 @@ fn saves_valid_comic_inside_directory_without_overwriting() {
 }
 
 #[test]
+fn recognizes_untitled_comics_downloaded_before_translation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, server) = serve("200 OK", comic());
+    let entries = parse(
+        &Url::parse(&url).unwrap(),
+        r#"<feed><entry><link href="feed" rel="http://opds-spec.org/acquisition" type="application/zip"/></entry></feed>"#,
+    )
+    .unwrap();
+    let entry = &entries[0];
+    assert_eq!(entry.title, "Untitled");
+    let path = download(entry, None, dir.path()).unwrap();
+    server.join().unwrap();
+    let filename = path.file_name().unwrap().to_str().unwrap();
+    let legacy = dir.path().join(filename.replace("Untitled", "Tanpa judul"));
+    assert_ne!(path, legacy);
+    std::fs::rename(&path, &legacy).unwrap();
+    let error = download(entry, None, dir.path()).unwrap_err();
+    assert_eq!(error.to_string(), "Comic is already downloaded");
+    assert!(!path.exists());
+}
+
+#[test]
 fn rejects_invalid_comic_and_cleans_temporary_file() {
     let dir = tempfile::tempdir().unwrap();
     let (url, _server) = serve("200 OK", b"<html>Login</html>".to_vec());
@@ -179,6 +201,10 @@ fn zip_acquisition_imports_as_readable_chapter() {
     )
     .unwrap();
     let path = download(&entries[0], None, &home.path().join("downloads")).unwrap();
+    println!("DEBUG HOME: {:?}", home.path());
+    for entry in std::fs::read_dir(home.path()).unwrap() {
+        println!("DEBUG ENTRY: {:?}", entry.unwrap().file_name());
+    }
     assert!(
         !server
             .join()
