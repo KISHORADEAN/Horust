@@ -11,6 +11,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
@@ -176,7 +177,9 @@ fn open_existing(path: &Path) -> Result<()> {
 }
 
 fn temp_path(home: &Path) -> PathBuf {
-    home.join(format!("library.db.tmp-{}", std::process::id()))
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    home.join(format!("library.db.tmp-{}-{n}", std::process::id()))
 }
 
 fn publish(home: &Path, temp: &Path, db: &Path) -> Result<()> {
