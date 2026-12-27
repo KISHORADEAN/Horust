@@ -44,3 +44,19 @@ Tes egui memeriksa tombol Repositori di jendela minimum, filter nama, paket, bah
 Windows dan Linux diuji melalui kompilasi silang serta pemeriksaan arsip dan executable. Keduanya belum dijalankan di OS asli. Irisan Intel dalam paket Mac belum diuji langsung pada Mac Intel. CI native tiga OS tersedia di .github/workflows/desktop.yml dan belum dijalankan di GitHub. Katalog diuji dengan server lokal. Belum ada pengujian terhadap katalog HTTPS milik pengguna.
 
 Temuan dari source Android tercatat di [desain](superpowers/specs/2026-12-24-desktop-design.md). Proyek ini memakai implementasi Rust independen. Belum ada pengujian APK pihak ketiga, situs daring melalui ekstensi, atau server Suwayomi pengguna. Hasil uji APK hanya berlaku untuk contoh yang dibuat di proyek ini.
+
+## Pustaka SQLite dan impor cadangan Mihon (branch `feat/backup-import`)
+
+Pemeriksaan otomatis pada 27 Desember 2026 memakai macOS 27.3 arm64, rustc 1.100.0, dari commit `e52121c` ditambah dokumentasi README. Status: **otomatis lulus; penerimaan manual dengan ekspor Mihon asli belum dijalankan**, jadi fitur 1.1 belum ditandai selesai.
+
+| Perintah | Hasil |
+| --- | --- |
+| `cargo fmt --all -- --check` | Lulus. |
+| `cargo clippy --locked --all-targets -- -D warnings` | Lulus, tanpa peringatan. |
+| `cargo test --locked` | 75 lulus, 0 gagal, 2 diabaikan: unit pustaka 17, unit aplikasi 22, `tests/backup.rs` 8, `tests/library.rs` 11, `tests/mcp.rs` 7, `tests/repository.rs` 4 (1 diabaikan), `tests/suwayomi.rs` 6 (1 diabaikan). |
+| `cargo build --locked --release` | Kedua executable release macOS arm64 berhasil dibuat. |
+| `python3 scripts/package.py macos` | Lulus; menghasilkan `dist/Horust-0.3.1-macos-arm64.zip` dengan SHA-256 `665ca8bfb1c90fb396582df62177c09cd02a580c44fb0a12fd619af9bb7be45f`. |
+| `rg -n "library\.json" src` | Hanya `src/library/db.rs`: pembacaan berkas lama di jalur migrasi dan pesan verifikasi cadangannya. Tidak ada pembacaan/penulisan `library.json` lain. |
+| `HORUST_REAL_BACKUP=/tmp/horust-real.tachibk cargo test --locked --lib real_backup_parses -- --nocapture` | Gagal: `Cadangan tidak berisi pustaka`. Berkas satu-satunya di host adalah cadangan otomatis Suwayomi 300 byte tanpa seri, bukan ekspor pustaka Mihon. |
+
+Belum diverifikasi: impor ekspor `.tachibk` asli dari Mihon, laporan sumber dengan Suwayomi terhubung, impor ulang pada data asli, migrasi `library.json` berisi komik pengguna nyata, dan penguncian antarmuka saat impor pada aplikasi rilis (semuanya diuji dengan fixture sintetis dan tes otomatis). Langkah penerimaan manual di rencana Task 9 tetap wajib sebelum 1.1 dinyatakan selesai.

@@ -20,6 +20,7 @@ Horust adalah edisi komunitas untuk membaca komik di Windows, Linux, dan macOS. 
 
 **Pustaka & pembaca**
 - Impor folder gambar, CBZ, atau ZIP; baca tanpa mengekstrak ke disk.
+- Impor cadangan Mihon (`.tachibk`, `.proto.gz`, atau protobuf mentah) dari **Pengaturan → Impor cadangan Mihon**.
 - Sampul dan `ComicInfo.xml` opsional, kategori, favorit, pencarian, progres bab, dan pemindaian ulang.
 - Mode kiri-ke-kanan, kanan-ke-kiri, dan webtoon; penanda bab; layar penuh.
 - JPEG, PNG, WebP, GIF, dan BMP; gambar animasi menampilkan bingkai pertama.
@@ -106,11 +107,16 @@ Mode kiri ke kanan, kanan ke kiri, dan webtoon tersedia dari pembaca atau **Peng
 
 Di **Pengaturan**, pilih **Salin konfigurasi MCP**. Tempel JSON pada klien yang mendukung `mcpServers`. Klien menjalankan server melalui [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Tidak ada port yang perlu dibuka. Konfigurasi awal mengaktifkan tiga alat baca. Hapus argumen `--read-only` untuk memakai kedelapan alat, termasuk perubahan progres. Lihat [contoh panggilan dan parameter](docs/MCP.md).
 
-Aplikasi dan server menyimpan pustaka di direktori data lokal akun yang sama. Lokasi aktif ditampilkan di **Pengaturan**. Variabel `HORUST_HOME` bisa mengganti direktori ini. Folder berisi `library.json`, `library.lock`, `settings.json` dan subfolder `downloads` bila ada unduhan. Tutup kedua program sebelum menyalin data untuk cadangan. Sertakan komik asli secara terpisah. Jalur berkas dalam pustaka bersifat absolut.
+Aplikasi dan server menyimpan pustaka di direktori data lokal akun yang sama. Lokasi aktif ditampilkan di **Pengaturan**. Variabel `HORUST_HOME` bisa mengganti direktori ini. Pustaka aktif ada di `library.db` (SQLite); `library.lock` hanya dipakai saat migrasi pertama, `settings.json` menyimpan pengaturan, dan `downloads` berisi unduhan. `library.json` dari versi lama dimigrasikan otomatis saat pertama dibuka, lalu dibiarkan di tempatnya dan tidak dibaca atau ditulis lagi; salinan byte-identiknya tersimpan di `backups/library-v1-*.json`. Tutup kedua program sebelum menyalin data untuk cadangan. Sertakan komik asli secara terpisah. Jalur berkas dalam pustaka bersifat absolut.
+
+## Impor cadangan Mihon
+
+Di **Pengaturan**, pilih **Impor cadangan Mihon** lalu pilih berkas `.tachibk` (termasuk `.proto.gz` atau protobuf mentah). Seri, bab jarak jauh, kategori, favorit, riwayat, penanda, dan progres masuk langsung ke pustaka tanpa mengunduh gambar. Impor ulang berkas yang sama memperbarui data tanpa menggandakan entri, dan progres hasil impor tidak hilang saat digabung dengan bab lokal. Laporan setelah impor menampilkan jumlah baru, digabung, dan gagal per jenis, sumber tanpa ekstensi terpasang, serta status ekstensi tiap sumber melalui Suwayomi bila terhubung. Fitur ini hanya mengimpor; Horust belum mengekspor cadangan Mihon.
 
 ## Batas versi ini
 
-- Dukungan berkas lokal terbatas pada folder gambar serta CBZ/ZIP tanpa sandi. Belum mendukung RAR/CBR, 7z, EPUB, tracker atau cadangan Android.
+- Dukungan berkas lokal terbatas pada folder gambar serta CBZ/ZIP tanpa sandi. Belum mendukung RAR/CBR, 7z, EPUB, atau tracker.
+- Bab jarak jauh hasil impor cadangan tampil sebagai **Belum diunduh** dan belum dapat dibuka sampai fitur unduh tersedia; membaca dan penanda tetap dapat diubah.
 - Menu Katalog menggunakan [OPDS 1.2](https://specs.opds.io/opds-1.2). Katalog mendukung tautan satu origin tanpa pengalihan dan arsip CBZ/ZIP hingga 512 MiB. Pencarian katalog menyaring halaman yang sedang dibuka.
 - Pembaca memuat satu halaman hingga 64 MiB terkompresi. Halaman webtoon panjang dibagi menjadi beberapa tekstur. Citra di atas 32 megapiksel atau lebih lebar dari batas GPU dapat diperkecil. Bab besar dapat membutuhkan waktu lebih lama untuk dipindai.
 
