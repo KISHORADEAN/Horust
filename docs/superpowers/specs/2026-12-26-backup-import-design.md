@@ -383,8 +383,9 @@ panel at the top of Settings (not only the 8-second notice), so the user can rea
 - **Sources and extensions.** After commit, the report lists every source used by remote series
   in the library, counted per source id: source id (decimal), source name from the backup/Suwayomi
   (fallback `Sumber <id>`), and series count. Extension status is filled by the import worker:
-  - If a Suwayomi client is connected in the app, query its GraphQL API (`POST {base}graphql`,
-    the same base and Basic auth the existing REST client uses) with
+  - If a Suwayomi client is connected in the app, query its GraphQL API (`POST /api/graphql`,
+    derived from the existing REST base by replacing its `/api/v1/` suffix, with the same Basic
+    auth) with
     `query ($id: Long!) { source(id: $id) { extension { pkgName name isInstalled } } }`.
     The field exists in the pinned Suwayomi v2.4.2373 (`SourceType.extension`,
     `graphql/queries/SourceQuery.kt`, `graphql/types/SourceType.kt`, endpoint from
@@ -393,11 +394,12 @@ panel at the top of Settings (not only the 8-second notice), so the user can rea
     extension and is not listed. `isInstalled = false` or a successful response with `source` or
     `extension` null (unknown id) lists it under "tidak ditemukan ekstensi terpasang" with the
     known name/package when present. Non-numeric ids are listed the same way without a query.
-  - If the field is missing on an older Suwayomi, or no Suwayomi client is connected, no request
-    is made and all sources are listed as `belum diperiksa` with a hint to connect Suwayomi.
-    A transport, HTTP or auth error (a failed `extension/list` check and GraphQL POST share the
-    client) marks all remaining sources `belum diperiksa` with the reason; it never turns a
-    failed check into "no extension installed".
+  - If no Suwayomi client is connected, no request is made and all sources are listed as
+    `belum diperiksa` with a hint to connect Suwayomi. If the GraphQL field is missing on an
+    older Suwayomi (GraphQL error), or a transport, HTTP or auth error occurs (a failed
+    `extension/list` check and GraphQL POST share the client), the current and all remaining
+    sources are marked `belum diperiksa` with the reason; it never turns a failed check into
+    "no extension installed".
   - The check is advisory and never changes the import; `Store` stays network-free. The helper
     lives with the Suwayomi client (`extension_status`/`source_extension`) so it can be
     unit-tested with a fake response.
