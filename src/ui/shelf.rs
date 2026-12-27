@@ -16,25 +16,37 @@ fn timestamp(ms: i64) -> String {
         })
         .unwrap_or_default()
 }
-fn next(s: &Series) -> Option<&Chapter> {
-    let states = s
+pub(super) fn next(s: &Series) -> Option<&Chapter> {
+    let local = s
         .chapters
+        .iter()
+        .filter(|c| c.path.is_some())
+        .collect::<Vec<_>>();
+    let states = local
         .iter()
         .map(|c| (c.last_read, c.read))
         .collect::<Vec<_>>();
-    resume(&states).map(|idx| &s.chapters[idx])
+    resume(&states).map(|idx| local[idx])
+}
+pub(super) fn last_local(s: &Series) -> i64 {
+    s.chapters
+        .iter()
+        .filter(|c| c.path.is_some())
+        .map(|c| c.last_read)
+        .max()
+        .unwrap_or(0)
 }
 fn last(s: &Series) -> i64 {
     s.chapters.iter().map(|c| c.last_read).max().unwrap_or(0)
 }
 
-fn continuation<'a>(list: &[&'a Series]) -> Option<(&'a Series, &'a Chapter)> {
+pub(super) fn continuation<'a>(list: &[&'a Series]) -> Option<(&'a Series, &'a Chapter)> {
     let series = list
         .iter()
         .copied()
-        .filter(|s| s.chapters.iter().any(|c| !c.read))
-        .max_by_key(|s| last(s))
-        .filter(|s| last(s) > 0)?;
+        .filter(|s| s.chapters.iter().any(|c| c.path.is_some() && !c.read))
+        .max_by_key(|s| last_local(s))
+        .filter(|s| last_local(s) > 0)?;
     Some((series, next(series)?))
 }
 
@@ -97,7 +109,7 @@ impl AppState {
                     FontId::proportional(if r.width() < 210. { 12. } else { 14. }),
                     dim(ui),
                 );
-                if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                if !self.is_importing() && res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                     self.pick(ui.ctx(), i);
                 }
             }
@@ -112,17 +124,19 @@ impl AppState {
                     .strong(),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.menu_button(
-                    RichText::new("+  Tambah").strong().color(accent(ui)),
-                    |ui| {
-                        for (i, (name, _, _)) in IMPORTS.iter().enumerate() {
-                            if ui.button(*name).clicked() {
-                                ui.close_menu();
-                                self.pick(ui.ctx(), i);
+                ui.add_enabled_ui(!self.is_importing(), |ui| {
+                    ui.menu_button(
+                        RichText::new("+  Tambah").strong().color(accent(ui)),
+                        |ui| {
+                            for (i, (name, _, _)) in IMPORTS.iter().enumerate() {
+                                if ui.button(*name).clicked() {
+                                    ui.close_menu();
+                                    self.pick(ui.ctx(), i);
+                                }
                             }
-                        }
-                    },
-                );
+                        },
+                    );
+                });
                 if !self.search.is_empty() && ui.small_button("×").clicked() {
                     self.search.clear();
                 }
@@ -201,10 +215,15 @@ impl AppState {
                             FontId::proportional(16.),
                             ui.visuals().text_color(),
                         );
+                        let meta = if c.path.is_some() {
+                            format!("{}    •    {} / {} halaman", c.name, c.page, c.pages)
+                        } else {
+                            format!("{}    •    Belum diunduh", c.name)
+                        };
                         p.text(
                             left + vec2(0., 24.),
                             Align2::LEFT_TOP,
-                            format!("{}    •    {} / {} halaman", c.name, c.page, c.pages),
+                            meta,
                             FontId::proportional(13.),
                             dim(ui),
                         );
@@ -472,25 +491,50 @@ impl AppState {
                 if !s.description.is_empty() {
                     short(ui, &s.description, 14., dim(ui));
                 }
+                let data = self.data.clone();
+                ui.horizontal_wrapped(|ui| {
+                    for category in &data.categories {
+                        let assigned = s.categories.contains(&category.id);
+                        if ui
+                            .add_enabled(ready, Button::new(&category.name).selected(assigned))
+                            .clicked()
+                        {
+                            let result = if assigned {
+                                self.store.remove_category(s.id, category.id)
+                            } else {
+                                self.store.add_category(s.id, &category.name).map(|_| ())
+                            };
+                            self.change(result);
+                        }
+                    }
+                });
                 ui.horizontal(|ui| {
-                    ui.add_enabled(
+                    let response = ui.add_enabled(
                         ready,
                         TextEdit::singleline(&mut self.edit)
-                            .hint_text("Nama kategori")
+                            .hint_text("Tambah kategori")
                             .desired_width(180.),
                     );
-                    if ui
-                        .add_enabled(ready, Button::new("Simpan kategori"))
-                        .clicked()
-                    {
-                        self.change(self.store.set_category(s.id, &self.edit));
+                    let entered = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    let clicked = ui.add_enabled(ready, Button::new("Tambah")).clicked();
+                    if ready && (entered || clicked) {
+                        let name = self.edit.trim().to_string();
+                        if !name.is_empty() {
+                            match self.store.add_category(s.id, &name) {
+                                Ok(_) => {
+                                    self.edit.clear();
+                                    self.refresh();
+                                }
+                                Err(e) => self.notify(format!("{e:#}")),
+                            }
+                        }
                     }
                 });
                 if let Some(c) = next(s)
                     && ui
                         .add_enabled(
                             ready,
-                            primary(if last(s) > 0 {
+                            primary(if last_local(s) > 0 {
                                 "Lanjut baca"
                             } else {
                                 "Mulai baca"
@@ -499,11 +543,6 @@ impl AppState {
                         .clicked()
                 {
                     self.open_chapter(s, c);
-                }
-                let data = self.data.clone();
-                let names = data.category_names(s).join(", ");
-                if !names.is_empty() {
-                    note(ui, format!("Kategori: {names}"));
                 }
                 if let Some(path) = &s.path {
                     short(ui, &path.to_string_lossy(), 12., dim(ui));
@@ -551,7 +590,11 @@ impl AppState {
                                 self.open_chapter(s, c);
                             }
                             ui.allocate_ui(vec2(92., 42.), |ui| {
-                                note(ui, format!("{} / {} hlm", c.page, c.pages));
+                                if c.path.is_none() {
+                                    note(ui, "Belum diunduh");
+                                } else {
+                                    note(ui, format!("{} / {} hlm", c.page, c.pages));
+                                }
                             });
                             let toggle = ui
                                 .add_enabled_ui(ready, |ui| {
@@ -599,6 +642,7 @@ mod tests {
             chapters: vec![Chapter {
                 last_read,
                 read,
+                path: Some(PathBuf::from("lokal")),
                 ..Default::default()
             }],
             ..Default::default()

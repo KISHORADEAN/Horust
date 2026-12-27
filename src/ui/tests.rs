@@ -794,3 +794,607 @@ fn settings_offers_mihon_backup_import() {
     assert!(app.reader.is_some());
     assert!(!app.import_ready());
 }
+
+mod backup_fixture {
+    use flate2::{Compression, write::GzEncoder};
+    use std::io::Write;
+
+    pub fn varint(mut value: u64) -> Vec<u8> {
+        let mut out = Vec::new();
+        loop {
+            let mut byte = (value & 0x7f) as u8;
+            value >>= 7;
+            if value != 0 {
+                byte |= 0x80;
+            }
+            out.push(byte);
+            if value == 0 {
+                return out;
+            }
+        }
+    }
+
+    fn tag(field: u32, wire: u8) -> Vec<u8> {
+        varint((u64::from(field) << 3) | u64::from(wire))
+    }
+
+    fn field_varint(field: u32, value: u64) -> Vec<u8> {
+        let mut out = tag(field, 0);
+        out.extend(varint(value));
+        out
+    }
+
+    pub fn int(field: u32, value: i64) -> Vec<u8> {
+        field_varint(field, value as u64)
+    }
+
+    fn boolean(field: u32, value: bool) -> Vec<u8> {
+        field_varint(field, u64::from(value))
+    }
+
+    pub fn bytes(field: u32, value: &[u8]) -> Vec<u8> {
+        let mut out = tag(field, 2);
+        out.extend(varint(value.len() as u64));
+        out.extend_from_slice(value);
+        out
+    }
+
+    pub fn category(name: &str, order: i64) -> Vec<u8> {
+        [bytes(1, name.as_bytes()), int(2, order)].concat()
+    }
+
+    pub fn source(name: &str, id: i64) -> Vec<u8> {
+        [bytes(1, name.as_bytes()), int(2, id)].concat()
+    }
+
+    pub fn chapter(
+        url: &str,
+        name: &str,
+        read: bool,
+        bookmark: bool,
+        last_page_read: i64,
+    ) -> Vec<u8> {
+        [
+            bytes(1, url.as_bytes()),
+            bytes(2, name.as_bytes()),
+            boolean(4, read),
+            boolean(5, bookmark),
+            int(6, last_page_read),
+        ]
+        .concat()
+    }
+
+    pub fn history(url: &str, last_read: i64, read_duration: i64) -> Vec<u8> {
+        [
+            bytes(1, url.as_bytes()),
+            int(2, last_read),
+            int(3, read_duration),
+        ]
+        .concat()
+    }
+
+    pub fn backup(items: &[Vec<u8>]) -> Vec<u8> {
+        items.concat()
+    }
+
+    pub fn manga(fields: &[Vec<u8>]) -> Vec<u8> {
+        fields.concat()
+    }
+
+    pub fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+}
+
+use backup_fixture as bf;
+
+fn find_text_containing(output: &FullOutput, needle: &str) -> Option<Pos2> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text)
+                if text.galley.text().contains(needle)
+                    && shape
+                        .clip_rect
+                        .contains(text.visual_bounding_rect().center()) =>
+            {
+                Some(text.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .next_back()
+}
+
+fn click_at(ctx: &Context, app: &mut AppState, pos: Pos2) {
+    for pressed in [true, false] {
+        render(
+            ctx,
+            app,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+    }
+}
+
+fn click_text_containing(ctx: &Context, app: &mut AppState, needle: &str) {
+    let output = render(ctx, app, vec![]);
+    let pos = find_text_containing(&output, needle)
+        .unwrap_or_else(|| panic!("text containing {needle} not visible"));
+    click_at(ctx, app, pos);
+}
+
+fn remote_backup_bytes() -> Vec<u8> {
+    let manga = bf::manga(&[
+        bf::int(1, 123),
+        bf::bytes(2, b"/m/1"),
+        bf::bytes(3, b"Komik Jauh"),
+        bf::bytes(4, b"Art"),
+        bf::int(17, 1),
+        bf::bytes(16, &bf::chapter("/j/1", "Bab Jauh 1", true, false, 3)),
+        bf::bytes(16, &bf::chapter("/j/2", "Bab Jauh 2", false, false, 0)),
+        bf::bytes(16, &bf::chapter("/j/3", "Bab Jauh 3", false, false, 0)),
+        bf::bytes(104, &bf::history("/j/1", 500, 10)),
+    ]);
+    bf::backup(&[
+        bf::bytes(2, &bf::category("Aksi", 1)),
+        bf::bytes(2, &bf::category("Fiksi", 2)),
+        bf::bytes(101, &bf::source("KomikIndo", 123)),
+        bf::bytes(1, &manga),
+    ])
+}
+
+fn write_backup_fixture(dir: &std::path::Path, name: &str, payload: &[u8]) -> PathBuf {
+    let fixtures = dir.join("fixtures");
+    fs::create_dir_all(&fixtures).unwrap();
+    let path = fixtures.join(name);
+    fs::write(&path, bf::gzip(payload)).unwrap();
+    path
+}
+
+fn category_names_of(app: &AppState, series_id: u64) -> Vec<String> {
+    let series = app.data.series.iter().find(|s| s.id == series_id).unwrap();
+    app.data
+        .category_names(series)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn snapshot_chapter(store: &Store, series_id: u64, url: &str) -> Chapter {
+    store
+        .snapshot()
+        .unwrap()
+        .series
+        .iter()
+        .find(|s| s.id == series_id)
+        .unwrap()
+        .chapters
+        .iter()
+        .find(|c| c.url.as_deref() == Some(url))
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn categories_can_be_added_and_toggled_from_detail() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = make_book(dir.path());
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book).unwrap();
+    let backup = write_backup_fixture(dir.path(), "remote.tachibk", &remote_backup_bytes());
+    store.import_backup(&backup).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    render(&ctx, &mut app, vec![]);
+    let remote = app
+        .data
+        .series
+        .iter()
+        .find(|s| s.title == "Komik Jauh")
+        .unwrap()
+        .clone();
+    assert_eq!(category_names_of(&app, remote.id), vec!["Aksi"]);
+
+    app.details(&remote);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(find_text(&output, "Aksi").is_some());
+    assert!(find_text(&output, "Fiksi").is_some());
+    assert!(find_text(&output, "Tambah").is_some());
+
+    click_text(&ctx, &mut app, "Fiksi");
+    assert_eq!(category_names_of(&app, remote.id), vec!["Aksi", "Fiksi"]);
+    app.details(&remote);
+    click_text(&ctx, &mut app, "Fiksi");
+    assert_eq!(category_names_of(&app, remote.id), vec!["Aksi"]);
+
+    app.details(&remote);
+    app.edit = "Baru".into();
+    click_text(&ctx, &mut app, "Tambah");
+    assert!(app.edit.is_empty());
+    assert_eq!(category_names_of(&app, remote.id), vec!["Aksi", "Baru"]);
+    let categories = app
+        .data
+        .categories
+        .iter()
+        .map(|c| c.name.clone())
+        .collect::<Vec<_>>();
+    assert!(categories.contains(&"Baru".to_owned()));
+
+    app.go(Tab::Shelf);
+    app.category = "Aksi".into();
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Komik Jauh"));
+    assert!(!has_text(&output, "Jalur Senja"));
+    assert!(has_text(&output, "3 bab  •  Aksi"));
+
+    app.category.clear();
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Komik Jauh"));
+    assert!(has_text(&output, "Jalur Senja"));
+}
+
+#[test]
+fn remote_chapters_are_listed_but_cannot_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = make_book(dir.path());
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book).unwrap();
+    let backup = write_backup_fixture(dir.path(), "remote.tachibk", &remote_backup_bytes());
+    store.import_backup(&backup).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    let remote = app
+        .data
+        .series
+        .iter()
+        .find(|s| s.title == "Komik Jauh")
+        .unwrap()
+        .clone();
+    let series_id = remote.id;
+
+    app.go(Tab::History);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Bab Jauh 1"));
+    assert!(has_text(&output, "Belum diunduh"));
+    click_text_containing(&ctx, &mut app, "Belum diunduh");
+    assert!(app.reader.is_none());
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Bab ini belum memiliki berkas lokal.")
+    );
+
+    app.go(Tab::Updates);
+    app.message = None;
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Bab Jauh 3"));
+    assert!(has_text(&output, "Belum diunduh"));
+    click_text_containing(&ctx, &mut app, "Belum diunduh");
+    assert!(app.reader.is_none());
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Bab ini belum memiliki berkas lokal.")
+    );
+
+    app.details(&remote);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Bab Jauh 2"));
+    assert!(has_text(&output, "Belum diunduh"));
+    app.message = None;
+    click_text(&ctx, &mut app, "Bab Jauh 2");
+    assert!(app.reader.is_none());
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Bab ini belum memiliki berkas lokal.")
+    );
+
+    app.details(&remote);
+    click_text(&ctx, &mut app, "Penanda");
+    assert!(snapshot_chapter(&store, series_id, "/j/3").bookmark);
+    app.details(&remote);
+    click_text(&ctx, &mut app, "Selesai");
+    assert!(!snapshot_chapter(&store, series_id, "/j/1").read);
+
+    store
+        .set_read(snapshot_chapter(&store, series_id, "/j/1").id, true)
+        .unwrap();
+    app.refresh();
+    let (release, blocked) = mpsc::channel::<()>();
+    assert!(app.launch_import(&ctx, move |_| {
+        blocked.recv().unwrap();
+        Ok(Completed::Backup(BackupReport::default()))
+    }));
+    app.details(&remote);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Belum diunduh"));
+    let before = store.snapshot().unwrap();
+    click_text(&ctx, &mut app, "Bab Jauh 2");
+    click_text(&ctx, &mut app, "Selesai");
+    click_text(&ctx, &mut app, "Penanda");
+    assert!(app.reader.is_none());
+    assert!(app.message.is_none());
+    let after = store.snapshot().unwrap();
+    assert_eq!(after, before);
+    release.send(()).unwrap();
+    wait_idle(&ctx, &mut app);
+}
+
+#[test]
+fn resume_and_chapter_navigation_skip_remote_chapters() {
+    use horust::{Chapter, Series};
+    let remote_only = Series {
+        title: "Jauh".into(),
+        chapters: vec![
+            Chapter {
+                url: Some("/r1".into()),
+                name: "Remote".into(),
+                read: false,
+                last_read: 100,
+                ..Default::default()
+            },
+            Chapter {
+                url: Some("/r2".into()),
+                name: "Remote Dua".into(),
+                read: false,
+                last_read: 200,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let mixed = Series {
+        title: "Campur".into(),
+        chapters: vec![
+            Chapter {
+                url: Some("/r1".into()),
+                name: "Remote Baru".into(),
+                read: false,
+                last_read: 100,
+                ..Default::default()
+            },
+            Chapter {
+                name: "Lokal A".into(),
+                path: Some(PathBuf::from("a")),
+                pages: 2,
+                read: true,
+                last_read: 40,
+                ..Default::default()
+            },
+            Chapter {
+                name: "Lokal B".into(),
+                path: Some(PathBuf::from("b")),
+                pages: 2,
+                read: false,
+                last_read: 30,
+                ..Default::default()
+            },
+            Chapter {
+                url: Some("/r2".into()),
+                name: "Remote Lama".into(),
+                read: false,
+                last_read: 200,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(shelf::next(&mixed).unwrap().name, "Lokal B");
+    assert_eq!(shelf::last_local(&mixed), 40);
+    assert!(shelf::continuation(&[&remote_only]).is_none());
+    let (picked, chapter) = shelf::continuation(&[&remote_only, &mixed]).unwrap();
+    assert_eq!(picked.title, "Campur");
+    assert_eq!(chapter.name, "Lokal B");
+    let nav = Series {
+        chapters: vec![
+            Chapter {
+                name: "Lokal A".into(),
+                path: Some(PathBuf::from("a")),
+                pages: 2,
+                ..Default::default()
+            },
+            Chapter {
+                url: Some("/tengah".into()),
+                name: "Remote Tengah".into(),
+                ..Default::default()
+            },
+            Chapter {
+                name: "Lokal B".into(),
+                path: Some(PathBuf::from("b")),
+                pages: 2,
+                ..Default::default()
+            },
+            Chapter {
+                url: Some("/ujung".into()),
+                name: "Remote Ujung".into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(reader::neighbor(&nav, 0, true), Some(2));
+    assert_eq!(reader::neighbor(&nav, 0, false), None);
+    assert_eq!(reader::neighbor(&nav, 2, false), Some(0));
+    assert_eq!(reader::neighbor(&nav, 2, true), None);
+    assert_eq!(reader::neighbor(&nav, 1, true), Some(2));
+    assert_eq!(reader::neighbor(&nav, 3, false), Some(2));
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Campur");
+    for title in ["Lokal A", "Lokal B"] {
+        let chapter_dir = root.join(title);
+        fs::create_dir_all(&chapter_dir).unwrap();
+        for page in 1..=2 {
+            image::RgbImage::new(15, 25)
+                .save(chapter_dir.join(format!("{page}.png")))
+                .unwrap();
+        }
+    }
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let campur = bf::manga(&[
+        bf::int(1, 123),
+        bf::bytes(2, b"/m/campur"),
+        bf::bytes(3, b"Campur"),
+        bf::bytes(16, &bf::chapter("/awal", "Jauh Awal", false, false, 0)),
+    ]);
+    let jauh = bf::manga(&[
+        bf::int(1, 123),
+        bf::bytes(2, b"/m/1"),
+        bf::bytes(3, b"Komik Jauh"),
+        bf::bytes(16, &bf::chapter("/j/1", "Bab Jauh 1", false, false, 0)),
+    ]);
+    let payload = bf::backup(&[bf::bytes(1, &campur), bf::bytes(1, &jauh)]);
+    store
+        .import_backup(&write_backup_fixture(dir.path(), "mixed.tachibk", &payload))
+        .unwrap();
+    {
+        let conn = rusqlite::Connection::open(home.join("library.db")).unwrap();
+        let sid: i64 = conn
+            .query_row(
+                "SELECT id FROM series WHERE source = '123' AND url = '/m/campur'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        conn.execute("DELETE FROM chapters WHERE series_id = ?1", [sid])
+            .unwrap();
+        let insert = |id: i64,
+                      url: Option<&str>,
+                      name: &str,
+                      path: Option<String>,
+                      pages: Option<i64>| {
+            conn.execute(
+                "INSERT INTO chapters (id, series_id, url, name, path, pages, page_index, read, bookmark, last_read, added, read_duration) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, 0, 0, 1, 0)",
+                rusqlite::params![id, sid, url, name, path, pages],
+            )
+            .unwrap();
+        };
+        insert(
+            100,
+            None,
+            "Lokal A",
+            Some(root.join("Lokal A").to_string_lossy().into_owned()),
+            Some(2),
+        );
+        insert(101, Some("/tengah"), "Jauh Tengah", None, None);
+        insert(
+            102,
+            None,
+            "Lokal B",
+            Some(root.join("Lokal B").to_string_lossy().into_owned()),
+            Some(2),
+        );
+        insert(103, Some("/ujung"), "Jauh Ujung", None, None);
+        conn.execute("UPDATE meta SET value = 103 WHERE key = 'last_id'", [])
+            .unwrap();
+    }
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    let data = app.data.clone();
+    let mixed = data
+        .series
+        .iter()
+        .find(|s| s.title == "Campur")
+        .unwrap()
+        .clone();
+    let remote_only = data
+        .series
+        .iter()
+        .find(|s| s.title == "Komik Jauh")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        mixed
+            .chapters
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["Jauh Tengah", "Jauh Ujung", "Lokal A", "Lokal B"]
+    );
+
+    app.details(&remote_only);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(!has_text(&output, "Mulai baca"));
+    assert!(!has_text(&output, "Lanjut baca"));
+
+    app.details(&mixed);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Mulai baca"));
+    click_text(&ctx, &mut app, "Mulai baca");
+    assert!(app.reader.is_some());
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Campur   /   Lokal A"));
+
+    click_text(&ctx, &mut app, "Bab lalu");
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Campur   /   Lokal A"));
+
+    click_text(&ctx, &mut app, "Bab berikut");
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Campur   /   Lokal B"));
+
+    click_text(&ctx, &mut app, "Bab berikut");
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Campur   /   Lokal B"));
+
+    click_text(&ctx, &mut app, "Bab lalu");
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Campur   /   Lokal A"));
+
+    for _ in 0..20 {
+        render(&ctx, &mut app, vec![]);
+    }
+}
+
+#[test]
+fn remote_only_series_shows_placeholder_cover() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let backup = write_backup_fixture(dir.path(), "remote.tachibk", &remote_backup_bytes());
+    store.import_backup(&backup).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    let remote = app.data.series[0].clone();
+    let error = remote.cover().unwrap_err().to_string();
+    assert!(error.contains("Sampul tidak tersedia"), "{error}");
+
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Komik Jauh"));
+    let mut placeholder = false;
+    for _ in 0..200 {
+        render(&ctx, &mut app, vec![]);
+        if matches!(app.images.cover(&remote), Some(Err(_))) {
+            placeholder = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(placeholder, "cover job never reported an error");
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Komik Jauh"));
+    app.details(&remote);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Belum diunduh"));
+}

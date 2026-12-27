@@ -24,9 +24,17 @@ impl Reader {
     }
     fn load(&mut self, c: &Chapter) {
         self.chapter = c.id;
-        self.seek(c.page.clamp(1, c.pages as usize));
+        self.seek(c.page.clamp(1, (c.pages as usize).max(1)));
         self.saved = 0;
         self.retry_at = 0.;
+    }
+}
+
+pub(super) fn neighbor(s: &Series, index: usize, forward: bool) -> Option<usize> {
+    if forward {
+        (index + 1..s.chapters.len()).find(|&i| s.chapters[i].path.is_some())
+    } else {
+        (0..index).rev().find(|&i| s.chapters[i].path.is_some())
     }
 }
 
@@ -36,11 +44,15 @@ impl AppState {
             self.notify("Impor sedang berjalan. Baca setelah selesai.");
             return;
         }
+        if c.path.is_none() {
+            self.notify("Bab ini belum memiliki berkas lokal.");
+            return;
+        }
         self.details(s);
         self.reader = Some(Reader {
             series: s.id,
             chapter: c.id,
-            page: c.page.clamp(1, c.pages as usize),
+            page: c.page.clamp(1, (c.pages as usize).max(1)),
             saved: 0,
             retry_at: 0.,
             zoom: 1.,
@@ -61,7 +73,10 @@ impl AppState {
             return;
         };
         let c = &s.chapters[index];
-        r.page = r.page.clamp(1, c.pages as usize);
+        let pages = (c.pages as usize).max(1);
+        let prev = neighbor(s, index, false);
+        let next = neighbor(s, index, true);
+        r.page = r.page.clamp(1, pages);
         let mut exit = ctx.input(|i| i.key_pressed(Key::Escape));
         let mut fullscreen = ctx.input(|i| i.key_pressed(Key::F11));
         if ctx.input(|i| i.key_pressed(Key::Tab)) {
@@ -117,8 +132,11 @@ impl AppState {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(index > 0, Button::new("Bab lalu")).clicked() {
-                            jump = Some(index - 1);
+                        if ui
+                            .add_enabled(prev.is_some(), Button::new("Bab lalu"))
+                            .clicked()
+                        {
+                            jump = prev;
                         }
                         if ui.button("‹").on_hover_text("Panah kiri").clicked() {
                             flip = Some(false);
@@ -127,20 +145,20 @@ impl AppState {
                         ui.spacing_mut().slider_width =
                             (ui.available_width() - 490.).clamp(85., 440.);
                         if ui
-                            .add(Slider::new(&mut n, 1..=c.pages as usize).show_value(false))
+                            .add(Slider::new(&mut n, 1..=pages).show_value(false))
                             .changed()
                         {
                             r.seek(n);
                         }
-                        ui.label(format!("{} / {}", r.page, c.pages));
+                        ui.label(format!("{} / {}", r.page, pages));
                         if ui.button("›").on_hover_text("Panah kanan").clicked() {
                             flip = Some(true);
                         }
                         if ui
-                            .add_enabled(index + 1 < s.chapters.len(), Button::new("Bab berikut"))
+                            .add_enabled(next.is_some(), Button::new("Bab berikut"))
                             .clicked()
                         {
-                            jump = Some(index + 1);
+                            jump = next;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.button("+").clicked() {
@@ -200,10 +218,10 @@ impl AppState {
             r.seek(1);
         }
         if key(Key::End) {
-            r.seek(c.pages as usize);
+            r.seek(pages);
         }
         if let Some(right) = flip {
-            r.seek(turn(r.page, c.pages as usize, right, mode));
+            r.seek(turn(r.page, pages, right, mode));
         }
         let mut shown = false;
         let mut click = None;
@@ -223,7 +241,7 @@ impl AppState {
                     }
                 }
                 if mode == Mode::Strip {
-                    shown = self.strip(ui, c, &mut r);
+                    shown = self.strip(ui, c, pages, &mut r);
                     return;
                 }
                 match self.images.page(c, r.page) {
@@ -279,7 +297,7 @@ impl AppState {
             }
         }
         if let Some(right) = click {
-            r.seek(turn(r.page, c.pages as usize, right, mode));
+            r.seek(turn(r.page, pages, right, mode));
             ctx.request_repaint();
         }
         self.reader = Some(r);
@@ -296,7 +314,7 @@ impl AppState {
         });
     }
 
-    fn strip(&mut self, ui: &mut Ui, c: &Chapter, r: &mut Reader) -> bool {
+    fn strip(&mut self, ui: &mut Ui, c: &Chapter, pages: usize, r: &mut Reader) -> bool {
         let area = ui.max_rect();
         let width = (area.width().min(830.) * r.zoom).min(area.width());
         let mut dy = ui.input(|i| i.smooth_scroll_delta.y);
@@ -339,7 +357,7 @@ impl AppState {
             }
         };
         let height = width / tex.aspect_ratio();
-        if r.page == c.pages as usize {
+        if r.page == pages {
             r.offset = r.offset.min((height - area.height()).max(0.));
         } else if r.offset >= height {
             r.offset -= height;
@@ -348,7 +366,7 @@ impl AppState {
             return false;
         }
         let mut y = area.top() - r.offset;
-        for n in r.page..=(c.pages as usize).min(r.page + 5) {
+        for n in r.page..=pages.min(r.page + 5) {
             if y >= area.bottom() {
                 break;
             }
