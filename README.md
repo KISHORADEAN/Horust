@@ -34,14 +34,14 @@ Horust is a community edition for reading comics on Windows, Linux, and macOS. T
 **Local MCP**
 - MCP server over stdio, with no network port.
 - Tools for reading the library, listing chapters, and progress; `--read-only` for read-only mode.
-- Ready-to-paste configuration from **Settings → Copy MCP configuration**.
+- Ready-to-paste configuration from **Settings → Copy MCP config**.
 
 ## Getting started
 
 1. **Extract the package** into a single folder: `horust.exe` (Windows), `./horust` (Linux), or `Horust.app` (macOS). The macOS package is universal and ad-hoc signed; there is no Apple notarization or Windows publisher signature yet.
 2. **Import comics**: drag CBZ, ZIP, or series folders into the window. For multiple series, choose **Import collection**.
 3. **Read**: click a cover to select a chapter, save a category, or add a favorite. The number on the cover shows unfinished chapters. **Rescan** looks for new chapters in already-imported series.
-4. **Catalog**: open **Catalog**, enter an OPDS 1.2 feed URL, browse subcatalogs, and download archives into the library. Basic login requires HTTPS or localhost; credentials are kept in session memory only.
+4. Open **Catalog**, enter an OPDS 1.2 feed URL, and click **Connect**. Use **Open** to browse subcatalogs and **Download** to save archives to the library. Basic login requires HTTPS or localhost. The app keeps credentials in memory for the current session.
 
 Example folder structure for **Import collection**:
 
@@ -66,17 +66,17 @@ On Linux, use an X11 or Wayland desktop with OpenGL and a file chooser portal se
 <details>
 <summary>Android extensions and Suwayomi</summary>
 
-1. Open **Extensions → Download and start**. The app fetches the [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) package from GitHub once, verifies its SHA-256, and extracts Java and the server. If the official archive is already present, choose **Choose official archive**; in later sessions choose **Start local**.
+1. Open **Extensions → Download and start**. The app fetches the [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) package from GitHub once, verifies its SHA-256, and extracts Java and the server. If you already have the official archive, click **Choose official archive…**. In later sessions, click **Start local**.
 2. Choose **Repositories** and paste the index address from a trusted publisher. Indexes can be `index.pb`, `index.min.json`, or `repo.json`. Click **Add**, check the destination, and confirm. Use **Manage** to add or remove repositories; removing a repository does not remove installed extensions.
-3. Search for an extension name or package, select a language (for example **ID**), then **Install** and check the package name, repository, and file address before confirming. For your own APK, choose **Install APK** or drag the file into the window.
+3. Search for an extension name or package, select a language (for example **ID**), then click **Install**. Check the package name, repository, and file address before clicking **Trust and install**. For your own APK, choose **Install APK…** or drag the file into the window.
 4. Choose a source and click **Popular**, or enter a title and **Search**. Open **Chapter list → Download & read**. The app verifies images and stores complete chapters in `downloads/suwayomi` as CBZ. Chapters remain available in the **Library** and MCP after the server stops. Limits per chapter: 5,000 pages and 512 MiB. Reading progress is stored on the desktop.
-5. Open **Repositories → Updates** to filter packages with new versions, then **Update** and confirm. **Installed → Uninstall** to remove an extension; desktop downloads remain. **Stop** shuts down the local server; closing the app normally also stops it.
+5. Open **Repositories → Updates** to filter packages with new versions, then choose **Update** and confirm with **Trust and update**. To uninstall an extension, open **Installed**, click **Remove** next to the extension, then confirm with **Remove extension**. Desktop downloads remain available. Click **Stop** or close the app normally to shut down the local server.
 
 **Keiyoushi** uses the [official index](https://github.com/keiyoushi/extensions/raw/repo/index.pb). Since 0.3.1, pasting `https://github.com/keiyoushi/extensions` shows that index address before confirmation. If the repository is already registered, click **Reload**. For other GitHub repositories, copy the index URL from the publisher's README.
 
 **Security:** extensions run code with the server account's permissions. Use only repositories/files from trusted publishers. There are no bundled repositories or APKs; the app asks for confirmation for every installation/update. Suwayomi may choose a JAR file if the publisher provides one, and the confirmation shows the address reported by the server. The app does not verify the publisher's identity.
 
-Repositories are stored in the active Suwayomi server. Use HTTPS without login, parameters, or fragments; HTTP only for the server machine's loopback. The **Repositories** menu requires the Suwayomi GraphQL API with the extension store. If it is unavailable on older servers, use **Install APK**, update the server, or **Reload** the index.
+Repositories are stored in the active Suwayomi server. Use HTTPS without login, parameters, or fragments; HTTP only for the server machine's loopback. The **Repositories** menu requires the Suwayomi GraphQL API with the extension store. If it is unavailable on older servers, use **Install APK…**, update the server, or **Reload** the index.
 
 The local server only listens on `127.0.0.1` on an ephemeral port. Random credentials, the database, installed APKs, and logs live in the private `suwayomi-data` subfolder in the app's data directory; keep this folder safe. Supporting files are in `suwayomi-runtime-v2.4.2373`. Manual installation from source: `cargo run --locked --example setup_suwayomi -- /path/to/archive`.
 
@@ -101,17 +101,17 @@ Compatibility follows the [Suwayomi extension API](https://github.com/Suwayomi/S
 | Back from reader | Esc |
 | Focus search in library | Ctrl+F or Cmd+F |
 
-Left-to-right, right-to-left, and webtoon modes are available from the reader or **Settings**. The last page marks a chapter as finished. Re-reading keeps this status. Click **Done** on a chapter to reset its progress.
+Left-to-right, right-to-left, and webtoon modes are available from the reader or **Settings**. The last page marks a chapter as finished. Re-reading keeps this status. Click **Not yet** to mark a chapter as finished. Click **Finished** to reset its progress.
 
 ## Local MCP server
 
-In **Settings**, choose **Copy MCP configuration**. Paste the JSON into a client that supports `mcpServers`. The client runs the server over [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). There is no port to open. The initial configuration enables three read tools. Remove the `--read-only` argument to use all eight tools, including progress changes. See [example calls and parameters](docs/MCP.md).
+In **Settings**, choose **Copy MCP config**. Paste the JSON into a client that supports `mcpServers`. The client runs the server over [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). There is no port to open. The initial configuration enables three read tools. Remove the `--read-only` argument to use all eight tools, including progress changes. See [example calls and parameters](docs/MCP.md).
 
 The app and server store the library in the same account's local data directory. The active location is shown in **Settings**. The `HORUST_HOME` variable can override this directory. The active library is in `library.db` (SQLite); `library.lock` is only used during the first migration, `settings.json` stores settings, and `downloads` holds downloads. `library.json` from older versions is migrated automatically on first open, then left in place and no longer read or written; a byte-identical copy is stored in `backups/library-v1-*.json`. Close both programs before copying data for backup. Include the original comics separately. File paths in the library are absolute.
 
 ## Import Mihon backup
 
-In **Settings**, choose **Import Mihon backup** and then select a `.tachibk` file (including `.proto.gz` or raw protobuf). Series, remote chapters, categories, favorites, history, bookmarks, and progress go straight into the library without downloading images. Re-importing the same file updates data without duplicating entries, and imported progress is not lost when merged with local chapters. The post-import report shows counts of new, merged, and failed items per type, sources without an installed extension, and each source's extension status via Suwayomi when connected. This feature only imports; Horust does not yet export Mihon backups.
+In **Settings**, choose **Import Mihon backup**. Select a `.tachibk` file, a `.proto.gz` file, or a raw protobuf file. Series, remote chapters, categories, favorites, history, bookmarks, and progress go straight into the library without downloading images. Re-importing the same file updates data without duplicating entries, and imported progress is not lost when merged with local chapters. The **Import report** shows **New**, **Merged**, and **Skipped** counts for each record type. When Suwayomi is connected, the report lists sources under **Installed extensions**, **Sources without an installed extension**, or **Not checked**. Horust does not yet export Mihon backups.
 
 ## Limitations of this version
 
