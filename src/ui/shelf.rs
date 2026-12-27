@@ -2,9 +2,13 @@ use super::*;
 use std::collections::BTreeSet;
 
 const IMPORTS: [(&str, &str, Icon); 3] = [
-    ("Buka arsip", "File CBZ atau ZIP", Icon::File),
-    ("Tambah seri", "Folder gambar atau bab", Icon::Folder),
-    ("Impor koleksi", "Folder berisi banyak seri", Icon::Stack),
+    ("Open archive", "CBZ or ZIP file", Icon::File),
+    ("Add series", "Image or chapter folder", Icon::Folder),
+    (
+        "Import collection",
+        "Folder with multiple series",
+        Icon::Stack,
+    ),
 ];
 
 fn timestamp(ms: i64) -> String {
@@ -61,22 +65,22 @@ impl AppState {
         )));
         box_ui.label(RichText::new("HORUST").size(12.).color(CORAL).strong());
         box_ui.label(
-            RichText::new("Mulai koleksimu")
+            RichText::new("Start your collection")
                 .size(31.)
                 .color(PAPER)
                 .strong(),
         );
         box_ui.label(
-            RichText::new("Seret komik ke jendela ini atau pilih sumber bacaan di bawah.")
+            RichText::new("Drag comics into this window or choose a reading source below.")
                 .size(15.)
                 .color(PAPER),
         );
         box_ui.add_space(3.);
-        if box_ui.add(primary("Jelajahi katalog")).clicked() {
+        if box_ui.add(primary("Browse catalog")).clicked() {
             self.go(Tab::Catalog);
         }
         ui.add_space(16.);
-        ui.label(RichText::new("Impor dari perangkat").size(19.).strong());
+        ui.label(RichText::new("Import from this device").size(19.).strong());
         ui.columns(3, |cols| {
             for (i, (name, desc, symbol)) in IMPORTS.iter().enumerate() {
                 let ui = &mut cols[i];
@@ -125,17 +129,14 @@ impl AppState {
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_enabled_ui(!self.is_importing(), |ui| {
-                    ui.menu_button(
-                        RichText::new("+  Tambah").strong().color(accent(ui)),
-                        |ui| {
-                            for (i, (name, _, _)) in IMPORTS.iter().enumerate() {
-                                if ui.button(*name).clicked() {
-                                    ui.close_menu();
-                                    self.pick(ui.ctx(), i);
-                                }
+                    ui.menu_button(RichText::new("+  Add").strong().color(accent(ui)), |ui| {
+                        for (i, (name, _, _)) in IMPORTS.iter().enumerate() {
+                            if ui.button(*name).clicked() {
+                                ui.close_menu();
+                                self.pick(ui.ctx(), i);
                             }
-                        },
-                    );
+                        }
+                    });
                 });
                 if !self.search.is_empty() && ui.small_button("×").clicked() {
                     self.search.clear();
@@ -144,7 +145,7 @@ impl AppState {
                     TextEdit::singleline(&mut self.search)
                         .desired_width(196.)
                         .margin(Margin::symmetric(12, 9))
-                        .hint_text("Cari judul atau penulis"),
+                        .hint_text("Search title or author"),
                 );
                 if ui.input(|i| i.modifiers.command && i.key_pressed(Key::F)) {
                     res.request_focus();
@@ -180,9 +181,9 @@ impl AppState {
                 note(
                     ui,
                     if history {
-                        "Belum ada bab yang dibaca."
+                        "No chapters read yet."
                     } else {
-                        "Tidak ada bab yang cocok."
+                        "No matching chapters."
                     },
                 );
             }
@@ -216,9 +217,9 @@ impl AppState {
                             ui.visuals().text_color(),
                         );
                         let meta = if c.path.is_some() {
-                            format!("{}    •    {} / {} halaman", c.name, c.page, c.pages)
+                            format!("{}    •    {} / {} pages", c.name, c.page, c.pages)
                         } else {
-                            format!("{}    •    Belum diunduh", c.name)
+                            format!("{}    •    Not downloaded", c.name)
                         };
                         p.text(
                             left + vec2(0., 24.),
@@ -252,19 +253,19 @@ impl AppState {
             self.category.clear();
         }
         ui.horizontal(|ui| {
-            for (n, name) in ["Semua", "Belum selesai", "Selesai"].iter().enumerate() {
+            for (n, name) in ["All", "Unfinished", "Finished"].iter().enumerate() {
                 ui.selectable_value(&mut self.filter, n, *name);
             }
             if !categories.is_empty() {
                 ComboBox::from_id_salt("category")
                     .width(140.)
                     .selected_text(if self.category.is_empty() {
-                        "Kategori"
+                        "Category"
                     } else {
                         &self.category
                     })
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.category, String::new(), "Semua kategori");
+                        ui.selectable_value(&mut self.category, String::new(), "All categories");
                         for cat in categories {
                             ui.selectable_value(&mut self.category, cat.to_owned(), cat);
                         }
@@ -273,11 +274,11 @@ impl AppState {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .button(if self.prefs.newest {
-                        "Terakhir dibaca"
+                        "Last read"
                     } else {
-                        "Judul A–Z"
+                        "Title A–Z"
                     })
-                    .on_hover_text("Ubah urutan")
+                    .on_hover_text("Change sorting")
                     .clicked()
                 {
                     self.prefs.newest = !self.prefs.newest;
@@ -303,9 +304,9 @@ impl AppState {
                     note(
                         ui,
                         if self.tab == Tab::Favorite {
-                            "Tidak ada favorit yang cocok. Pilih Favorit pada detail seri."
+                            "No matching favorites. Choose Favorite on the series details."
                         } else {
-                            "Tidak ada seri yang cocok."
+                            "No matching series."
                         },
                     );
                     return;
@@ -321,7 +322,7 @@ impl AppState {
                             ui.vertical(|ui| {
                                 ui.set_width(ui.available_width() - 145.);
                                 ui.label(
-                                    RichText::new("LANJUT BACA")
+                                    RichText::new("CONTINUE READING")
                                         .size(11.)
                                         .color(accent(ui))
                                         .strong(),
@@ -330,7 +331,7 @@ impl AppState {
                                 short(
                                     ui,
                                     &format!(
-                                        "{}   •   Halaman {} dari {}",
+                                        "{}   •   Page {} of {}",
                                         c.name,
                                         c.page.max(1),
                                         c.pages
@@ -341,7 +342,7 @@ impl AppState {
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if ui
-                                    .add_enabled(!self.is_importing(), primary("Lanjutkan"))
+                                    .add_enabled(!self.is_importing(), primary("Continue"))
                                     .clicked()
                                 {
                                     self.open_chapter(s, c);
@@ -351,7 +352,7 @@ impl AppState {
                     });
                     ui.add_space(10.);
                 }
-                note(ui, format!("{} seri", list.len()));
+                note(ui, format!("{} series", list.len()));
                 let cols = ((ui.available_width() + 18.) / 171.).floor().max(2.) as usize;
                 let w = (ui.available_width() - 18. * (cols - 1) as f32) / cols as f32;
                 let h = w * 1.38;
@@ -398,9 +399,9 @@ impl AppState {
                             );
                             let first = data.category_names(s).into_iter().next();
                             let sub = if let Some(category) = first {
-                                format!("{} bab  •  {category}", s.chapters.len())
+                                format!("{} chapters  •  {category}", s.chapters.len())
                             } else {
-                                format!("{} bab", s.chapters.len())
+                                format!("{} chapters", s.chapters.len())
                             };
                             p.text(
                                 cover.left_bottom() + vec2(0., 31.),
@@ -411,7 +412,7 @@ impl AppState {
                             );
                             if res
                                 .on_hover_cursor(CursorIcon::PointingHand)
-                                .on_hover_text(format!("{} • {unread} bab belum dibaca", s.title))
+                                .on_hover_text(format!("{} • {unread} unread chapters", s.title))
                                 .clicked()
                             {
                                 self.details(s);
@@ -444,27 +445,27 @@ impl AppState {
     pub(super) fn show_detail(&mut self, ui: &mut Ui, s: &Series) {
         let ready = !self.is_importing();
         ui.horizontal(|ui| {
-            if ui.button("‹  Kembali").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+            if ui.button("‹  Back").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                 self.detail = None;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.confirm {
-                    if ui.button("Batal").clicked() {
+                    if ui.button("Cancel").clicked() {
                         self.confirm = false;
                     }
                     if ui
-                        .add_enabled(ready, Button::new("Keluarkan dari pustaka"))
-                        .on_hover_text("File asli tetap ada")
+                        .add_enabled(ready, Button::new("Remove from library"))
+                        .on_hover_text("Original files are kept")
                         .clicked()
                     {
                         self.change(self.store.remove(s.id));
                         self.detail = None;
                     }
-                } else if ui.add_enabled(ready, Button::new("Keluarkan…")).clicked() {
+                } else if ui.add_enabled(ready, Button::new("Remove…")).clicked() {
                     self.confirm = true;
                 }
                 if ui
-                    .add_enabled(ready, Button::new("Favorit").selected(s.favorite))
+                    .add_enabled(ready, Button::new("Favorite").selected(s.favorite))
                     .clicked()
                 {
                     self.change(self.store.set_favorite(s.id, !s.favorite));
@@ -481,7 +482,7 @@ impl AppState {
                 short(
                     ui,
                     if s.author.is_empty() {
-                        "Koleksi lokal"
+                        "Local collection"
                     } else {
                         &s.author
                     },
@@ -512,11 +513,11 @@ impl AppState {
                     let response = ui.add_enabled(
                         ready,
                         TextEdit::singleline(&mut self.edit)
-                            .hint_text("Tambah kategori")
+                            .hint_text("Add category")
                             .desired_width(180.),
                     );
                     let entered = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                    let clicked = ui.add_enabled(ready, Button::new("Tambah")).clicked();
+                    let clicked = ui.add_enabled(ready, Button::new("Add")).clicked();
                     if ready && (entered || clicked) {
                         let name = self.edit.trim().to_string();
                         if !name.is_empty() {
@@ -535,9 +536,9 @@ impl AppState {
                         .add_enabled(
                             ready,
                             primary(if last_local(s) > 0 {
-                                "Lanjut baca"
+                                "Continue reading"
                             } else {
-                                "Mulai baca"
+                                "Start reading"
                             }),
                         )
                         .clicked()
@@ -554,12 +555,12 @@ impl AppState {
         ui.add_space(12.);
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new(format!("{} bab", s.chapters.len()))
+                RichText::new(format!("{} chapters", s.chapters.len()))
                     .size(20.)
                     .strong(),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.checkbox(&mut self.marked, "Hanya penanda");
+                ui.checkbox(&mut self.marked, "Bookmarked only");
             });
         });
         let chapters = s
@@ -568,7 +569,7 @@ impl AppState {
             .filter(|c| !self.marked || c.bookmark)
             .collect::<Vec<_>>();
         if chapters.is_empty() {
-            note(ui, "Belum ada bab yang ditandai.");
+            note(ui, "No bookmarked chapters yet.");
         }
         ScrollArea::vertical()
             .id_salt(("chapters", s.id, self.marked))
@@ -591,24 +592,24 @@ impl AppState {
                             }
                             ui.allocate_ui(vec2(92., 42.), |ui| {
                                 if c.path.is_none() {
-                                    note(ui, "Belum diunduh");
+                                    note(ui, "Not downloaded");
                                 } else {
-                                    note(ui, format!("{} / {} hlm", c.page, c.pages));
+                                    note(ui, format!("{} / {} pages", c.page, c.pages));
                                 }
                             });
                             let toggle = ui
                                 .add_enabled_ui(ready, |ui| {
                                     ui.add_sized(
                                         [92., 38.],
-                                        Button::new(if c.read { "Selesai" } else { "Belum" })
+                                        Button::new(if c.read { "Finished" } else { "Not yet" })
                                             .selected(c.read),
                                     )
                                 })
                                 .inner
                                 .on_hover_text(if c.read {
-                                    "Atur ulang progres"
+                                    "Reset progress"
                                 } else {
-                                    "Tandai selesai"
+                                    "Mark as finished"
                                 });
                             if toggle.clicked() {
                                 self.change(self.store.set_read(c.id, !c.read));
@@ -617,7 +618,7 @@ impl AppState {
                                 .add_enabled_ui(ready, |ui| {
                                     ui.add_sized(
                                         [94., 38.],
-                                        Button::new("Penanda").selected(c.bookmark),
+                                        Button::new("Bookmark").selected(c.bookmark),
                                     )
                                 })
                                 .inner
@@ -642,7 +643,7 @@ mod tests {
             chapters: vec![Chapter {
                 last_read,
                 read,
-                path: Some(PathBuf::from("lokal")),
+                path: Some(PathBuf::from("local")),
                 ..Default::default()
             }],
             ..Default::default()

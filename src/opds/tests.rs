@@ -147,7 +147,7 @@ fn saves_valid_comic_inside_directory_without_overwriting() {
         download(&entry, None, dir.path())
             .unwrap_err()
             .to_string()
-            .contains("sudah diunduh")
+            .contains("already downloaded")
     );
     assert_eq!(std::fs::read(path).unwrap(), b"original");
     assert_eq!(dir.path().read_dir().unwrap().count(), 1);

@@ -24,13 +24,13 @@ pub struct Entry {
 type Auth<'a> = Option<(&'a str, &'a str)>;
 
 fn endpoint(raw: &str, authenticated: bool) -> Result<Url> {
-    ensure!(raw.len() <= 8192, "URL terlalu panjang");
-    let mut url = Url::parse(raw).context("URL katalog tidak valid")?;
+    ensure!(raw.len() <= 8192, "URL is too long");
+    let mut url = Url::parse(raw).context("Invalid catalog URL")?;
     ensure!(
         matches!(url.scheme(), "https" | "http")
             && url.username().is_empty()
             && url.password().is_none(),
-        "Gunakan URL HTTP(S) tanpa kredensial"
+        "Use an HTTP(S) URL without credentials"
     );
     let local = match url.host() {
         Some(Host::Ipv4(ip)) => ip.is_loopback(),
@@ -40,7 +40,7 @@ fn endpoint(raw: &str, authenticated: bool) -> Result<Url> {
     };
     ensure!(
         !authenticated || local || url.scheme() == "https",
-        "Login memerlukan HTTPS atau localhost"
+        "Login requires HTTPS or localhost"
     );
     url.set_fragment(None);
     Ok(url)
@@ -61,18 +61,15 @@ fn request(url: &Url, auth: Auth<'_>, seconds: u64) -> Result<ureq::Body> {
         .new_agent();
     let mut request = agent.get(url.as_str());
     if let Some((user, password)) = auth {
-        ensure!(
-            !user.contains(':'),
-            "Nama pengguna tidak boleh berisi titik dua"
-        );
+        ensure!(!user.contains(':'), "Username must not contain a colon");
         let token = STANDARD.encode(format!("{user}:{password}"));
         request = request.header("Authorization", format!("Basic {token}"));
     }
     let response = request
         .call()
-        .map_err(|_| anyhow::anyhow!("Koneksi katalog gagal"))?;
+        .map_err(|_| anyhow::anyhow!("Catalog connection failed"))?;
     let status = response.status();
-    ensure!(status == 200, "Katalog mengembalikan HTTP {status}");
+    ensure!(status == 200, "Catalog returned HTTP {status}");
     Ok(response.into_body())
 }
 
@@ -82,7 +79,7 @@ pub fn fetch(url: &str, auth: Auth<'_>) -> Result<Vec<Entry>> {
         .into_with_config()
         .limit(4 * 1024 * 1024)
         .read_to_vec()
-        .context("Gagal membaca katalog (maksimal 4 MiB)")?;
+        .context("Failed to read catalog (max 4 MiB)")?;
     parse(&base, std::str::from_utf8(&bytes)?)
 }
 
@@ -100,10 +97,10 @@ fn parse(base: &Url, xml: &str) -> Result<Vec<Entry>> {
         match reader.read_event()? {
             Event::Start(tag) => {
                 depth += 1;
-                ensure!(depth <= 64, "XML terlalu dalam");
+                ensure!(depth <= 64, "XML is too deep");
                 match (depth, tag.local_name().as_ref()) {
                     (1, "feed") if !seen_feed => seen_feed = true,
-                    (1, _) => bail!("Format katalog bukan OPDS"),
+                    (1, _) => bail!("Catalog format is not OPDS"),
                     (2, "entry") => {
                         in_entry = true;
                         title.clear();
@@ -125,7 +122,7 @@ fn parse(base: &Url, xml: &str) -> Result<Vec<Entry>> {
                 }
             }
             Event::Text(t) if depth == 0 => {
-                ensure!(t.xml10_content().trim().is_empty(), "XML tidak valid")
+                ensure!(t.xml10_content().trim().is_empty(), "Invalid XML")
             }
             Event::Text(t) if in_title => title.push_str(&t.xml10_content()),
             Event::CData(t) if in_title => title.push_str(&t.xml10_content()),
@@ -135,7 +132,7 @@ fn parse(base: &Url, xml: &str) -> Result<Vec<Entry>> {
                 } else {
                     title.push_str(
                         quick_xml::escape::resolve_xml_entity(&r.xml10_content())
-                            .context("Entitas XML tidak dikenal")?,
+                            .context("Unknown XML entity")?,
                     )
                 }
             }
@@ -154,13 +151,13 @@ fn parse(base: &Url, xml: &str) -> Result<Vec<Entry>> {
                 }
                 depth -= 1;
             }
-            Event::DocType(_) => bail!("DTD tidak didukung"),
+            Event::DocType(_) => bail!("DTD is not supported"),
             Event::Eof => break,
             _ => (),
         }
-        ensure!(entries.len() <= 5000, "Katalog terlalu besar");
+        ensure!(entries.len() <= 5000, "Catalog is too large");
     }
-    ensure!(seen_feed && depth == 0, "XML tidak lengkap");
+    ensure!(seen_feed && depth == 0, "Incomplete XML");
     Ok(entries)
 }
 
@@ -195,8 +192,8 @@ fn link(base: &Url, tag: &BytesStart<'_>, feed: bool) -> Result<Option<Entry>> {
         .to_ascii_lowercase();
     let download = if feed {
         match rel.as_str() {
-            "next" => title = "Halaman berikutnya".into(),
-            "previous" | "prev" => title = "Halaman sebelumnya".into(),
+            "next" => title = "Next page".into(),
+            "previous" | "prev" => title = "Previous page".into(),
             _ => return Ok(None),
         }
         false
@@ -224,7 +221,7 @@ fn link(base: &Url, tag: &BytesStart<'_>, feed: bool) -> Result<Option<Entry>> {
         return Ok(None);
     };
     if title.is_empty() {
-        title = "Tanpa judul".into()
+        title = "Untitled".into()
     }
     Ok(Some(Entry {
         title,
@@ -234,7 +231,7 @@ fn link(base: &Url, tag: &BytesStart<'_>, feed: bool) -> Result<Option<Entry>> {
 }
 
 pub fn download(entry: &Entry, auth: Auth<'_>, dir: &Path) -> Result<PathBuf> {
-    ensure!(entry.download, "Pilih arsip komik");
+    ensure!(entry.download, "Select a comic archive");
     let url = endpoint(&entry.url, auth.is_some())?;
     let name: String = entry
         .title
@@ -254,13 +251,13 @@ pub fn download(entry: &Entry, auth: Auth<'_>, dir: &Path) -> Result<PathBuf> {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
     });
     let path = dir.join(format!("OPDS - {} [{key:016x}].cbz", name.trim()));
-    ensure!(!path.try_exists()?, "Komik sudah diunduh");
+    ensure!(!path.try_exists()?, "Comic is already downloaded");
     let mut file = Builder::new().suffix(".cbz").tempfile_in(dir)?;
     let mut reader = request(&url, auth, 300)?
         .into_with_config()
         .limit(512 * 1024 * 1024)
         .reader();
-    io::copy(&mut reader, &mut file).context("Gagal membaca unduhan (maksimal 512 MiB)")?;
+    io::copy(&mut reader, &mut file).context("Failed to read download (max 512 MiB)")?;
     // Check the first page with the reader's archive and image limits before publishing.
     crate::Chapter {
         path: Some(file.path().to_owned()),
@@ -268,7 +265,7 @@ pub fn download(entry: &Entry, auth: Auth<'_>, dir: &Path) -> Result<PathBuf> {
         ..Default::default()
     }
     .image(1)
-    .context("Halaman pertama arsip tidak dapat dibaca")?;
+    .context("Cannot read the first page of the archive")?;
     file.as_file().sync_all()?;
     file.persist_noclobber(&path)?;
     Ok(path)

@@ -18,8 +18,8 @@ impl Client {
         chapter: &RemoteChapter,
         progress: &Progress,
     ) -> Result<u64> {
-        progress.status("Menyiapkan bab…".into())?;
-        ensure!(book.id == chapter.manga_id, "Bab tidak cocok dengan seri");
+        progress.status("Preparing chapter…".into())?;
+        ensure!(book.id == chapter.manga_id, "Chapter does not match series");
         let series = sha256(&serde_json::to_vec(&(
             &self.namespace,
             &book.source_id,
@@ -41,11 +41,11 @@ impl Client {
             let detail: RemoteChapter = self.json(&route)?;
             ensure!(
                 detail.id == chapter.id && detail.manga_id == book.id && detail.url == chapter.url,
-                "Daftar bab berubah. Buka kembali seri"
+                "Chapter list changed. Reopen the series"
             );
             ensure!(
                 (1..=5000).contains(&detail.page_count),
-                "Jumlah halaman harus antara 1 dan 5000"
+                "Page count must be between 1 and 5000"
             );
             let mut temp = NamedTempFile::new_in(&dir)?;
             let mut zip = ZipWriter::new(temp.as_file_mut());
@@ -57,23 +57,23 @@ impl Client {
                 escape(book.author.as_deref().unwrap_or("")),
                 escape(&chapter.name)
             );
-            ensure!(xml.len() <= 1024 * 1024, "Metadata terlalu besar");
+            ensure!(xml.len() <= 1024 * 1024, "Metadata is too large");
             zip.start_file("ComicInfo.xml", options)?;
             zip.write_all(xml.as_bytes())?;
             let mut total = xml.len() as u64;
             for n in 0..detail.page_count {
                 progress.status(format!(
-                    "Mengunduh halaman {} / {}",
+                    "Downloading page {} / {}",
                     n + 1,
                     detail.page_count
                 ))?;
                 let data = self
                     .get(&format!("{route}/page/{n}?updateProgress=false"), MAX_IMAGE)
-                    .with_context(|| format!("Unduhan halaman {} gagal", n + 1))?;
+                    .with_context(|| format!("Failed to download page {}", n + 1))?;
                 total += data.len() as u64;
-                ensure!(total <= 512 * 1024 * 1024, "Bab melebihi 512 MiB");
-                let format = image::guess_format(&data).context("Halaman bukan gambar")?;
-                decode(&data).with_context(|| format!("Gambar halaman {} tidak valid", n + 1))?;
+                ensure!(total <= 512 * 1024 * 1024, "Chapter exceeds 512 MiB");
+                let format = image::guess_format(&data).context("Page is not an image")?;
+                decode(&data).with_context(|| format!("Invalid image on page {}", n + 1))?;
                 zip.start_file(format!("{n:05}.{}", format.extensions_str()[0]), options)?;
                 zip.write_all(&data)?;
             }
@@ -92,6 +92,6 @@ impl Client {
             .flat_map(|s| &s.chapters)
             .find(|c| c.path.as_deref() == Some(path.as_path()))
             .map(|c| c.id)
-            .context("Bab gagal diimpor")
+            .context("Chapter import failed")
     }
 }

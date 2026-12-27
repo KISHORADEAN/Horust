@@ -93,7 +93,7 @@ fn entries(path: &Path) -> Result<Vec<PathBuf>> {
             continue;
         }
         entries.push(entry.path());
-        ensure!(entries.len() <= MAX_ENTRIES, "Terlalu banyak berkas");
+        ensure!(entries.len() <= MAX_ENTRIES, "Too many files");
     }
     Ok(entries)
 }
@@ -108,7 +108,7 @@ pub(super) fn collection(path: &Path) -> Result<Vec<PathBuf>> {
 fn bounded(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     reader.take(limit + 1).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= limit, "Berkas melebihi batas ukuran");
+    ensure!(bytes.len() as u64 <= limit, "File exceeds size limit");
     Ok(bytes)
 }
 
@@ -147,10 +147,11 @@ impl Index {
         } else {
             ensure!(
                 archive(path) && path.is_file(),
-                "Pilih folder atau arsip CBZ/ZIP"
+                "Choose a folder or a CBZ/ZIP archive"
             );
-            let zip = ZipArchive::new(BufReader::new(File::open(path)?)).context("Arsip rusak")?;
-            ensure!(zip.len() <= MAX_ENTRIES, "Terlalu banyak berkas di arsip");
+            let zip =
+                ZipArchive::new(BufReader::new(File::open(path)?)).context("Corrupt archive")?;
+            ensure!(zip.len() <= MAX_ENTRIES, "Too many files in archive");
             for i in 0..zip.len() {
                 let entry = zip.by_index_data(i)?;
                 if !entry.is_file() || entry.encrypted() || entry.size() > MAX_IMAGE {
@@ -200,11 +201,11 @@ impl Index {
     fn read(&mut self, (path, idx): (PathBuf, usize), limit: u64) -> Result<Vec<u8>> {
         if let Some(zip) = &mut self.zip {
             let entry = zip.by_index(idx)?;
-            ensure!(entry.size() <= limit, "Entri arsip terlalu besar");
+            ensure!(entry.size() <= limit, "Archive entry is too large");
             bounded(entry, limit)
         } else {
             let file = File::open(path)?;
-            ensure!(file.metadata()?.len() <= limit, "Berkas terlalu besar");
+            ensure!(file.metadata()?.len() <= limit, "File is too large");
             bounded(file, limit)
         }
     }
@@ -223,7 +224,7 @@ impl Index {
     }
 
     fn chapter(&self, path: &Path, info: &Info) -> Result<Chapter> {
-        ensure!(!self.pages.is_empty(), "Bab tanpa gambar");
+        ensure!(!self.pages.is_empty(), "Chapter has no images");
         let title = if info.title.trim().is_empty() {
             name(path)
         } else {
@@ -240,7 +241,7 @@ impl Index {
 
 pub(super) fn series(path: &Path, warnings: &mut Vec<String>) -> Result<Series> {
     let path = fs::canonicalize(path)?;
-    ensure!(path.to_str().is_some(), "Nama berkas tidak valid");
+    ensure!(path.to_str().is_some(), "Invalid file name");
     let mut root = Index::open(&path)?;
     let mut info = root.info(warnings);
     let mut chapters = Vec::new();
@@ -249,7 +250,7 @@ pub(super) fn series(path: &Path, warnings: &mut Vec<String>) -> Result<Series> 
     }
     for child in root.children {
         let mut scan = || -> Result<(Chapter, Info)> {
-            ensure!(child.to_str().is_some(), "Nama berkas tidak valid");
+            ensure!(child.to_str().is_some(), "Invalid file name");
             let mut index = Index::open(&child)?;
             let info = index.info(warnings);
             Ok((index.chapter(&child, &info)?, info))
@@ -270,7 +271,7 @@ pub(super) fn series(path: &Path, warnings: &mut Vec<String>) -> Result<Series> 
             Err(e) => warnings.push(format!("{}: {e}", child.display())),
         }
     }
-    ensure!(!chapters.is_empty(), "Tidak ada bab yang dapat dibaca");
+    ensure!(!chapters.is_empty(), "No readable chapters");
     let title = if !info.series.is_empty() {
         info.series
     } else if !info.title.is_empty() {
@@ -290,7 +291,7 @@ pub(super) fn series(path: &Path, warnings: &mut Vec<String>) -> Result<Series> 
 
 impl Series {
     pub fn cover(&self) -> Result<DynamicImage> {
-        let path = self.path.as_deref().context("Sampul tidak tersedia")?;
+        let path = self.path.as_deref().context("Cover is not available")?;
         let mut index = Index::open(path)?;
         if let Some(cover) = index.cover.take()
             && let Ok(image) = index
@@ -302,7 +303,7 @@ impl Series {
         self.chapters
             .iter()
             .find_map(|ch| ch.image(1).ok())
-            .context("Sampul tidak tersedia")
+            .context("Cover is not available")
     }
 }
 
@@ -310,18 +311,14 @@ impl Chapter {
     pub fn image(&self, page: usize) -> Result<DynamicImage> {
         ensure!(
             page >= 1 && page <= self.pages as usize,
-            "Nomor halaman tidak valid"
+            "Invalid page number"
         );
         let path = self
             .path
             .as_deref()
-            .context("Bab belum tersedia secara lokal")?;
+            .context("Chapter is not available locally")?;
         let mut index = Index::open(path)?;
-        let file = index
-            .pages
-            .get(page - 1)
-            .context("Halaman tidak ditemukan")?
-            .clone();
+        let file = index.pages.get(page - 1).context("Page not found")?.clone();
         decode(&index.read(file, MAX_IMAGE)?)
     }
 }

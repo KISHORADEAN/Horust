@@ -33,7 +33,7 @@ fn until_page(ctx: &Context, app: &mut AppState, n: usize) {
 #[test]
 fn desktop_navigation_persists_progress_and_observes_another_client() {
     let dir = tempfile::tempdir().unwrap();
-    let book = dir.path().join("Jalur Senja");
+    let book = dir.path().join("Twilight Trail");
     fs::create_dir(&book).unwrap();
     for page in 1..=3 {
         image::RgbImage::new(15, 25)
@@ -183,7 +183,7 @@ fn failed_save_retries_after_backoff_without_turning_page() {
             .as_ref()
             .unwrap()
             .0
-            .contains("Progres gagal disimpan")
+            .contains("Failed to save progress")
     );
     assert_eq!(store.snapshot().unwrap().series[0].chapters[0].page, 0);
     lock.execute_batch("ROLLBACK").unwrap();
@@ -228,7 +228,7 @@ fn copied_mcp_config_pins_the_absolute_library_directory() {
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
-            Shape::Text(text) if text.galley.text() == "Salin konfigurasi MCP" => {
+            Shape::Text(text) if text.galley.text() == "Copy MCP config" => {
                 Some(text.visual_bounding_rect().center())
             }
             _ => None,
@@ -278,7 +278,7 @@ fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
     let ctx = Context::default();
     let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
     let api = Client::new("http://127.0.0.1:1", "", "").unwrap();
-    let sources = serde_json::from_str(r#"[{"id":"1","name":"Uji","lang":"id"}]"#).unwrap();
+    let sources = serde_json::from_str(r#"[{"id":"1","name":"Test","lang":"id"}]"#).unwrap();
     app.receive_extension(&ctx, Response::Connected(api, sources));
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(850., 590.))),
@@ -295,7 +295,9 @@ fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
         .shapes
         .iter()
         .find_map(|s| match &s.shape {
-            Shape::Text(t) if t.galley.text() == "Batal" => Some(t.visual_bounding_rect().center()),
+            Shape::Text(t) if t.galley.text() == "Cancel" => {
+                Some(t.visual_bounding_rect().center())
+            }
             _ => None,
         })
         .expect("confirmation missing");
@@ -315,7 +317,7 @@ fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
         );
     }
     assert!(app.work.is_none());
-    let list:Results=serde_json::from_str(r#"{"mangaList":[{"id":12,"title":"Judul","sourceId":"1","url":"/tes"}],"hasNextPage":false}"#).unwrap();
+    let list:Results=serde_json::from_str(r#"{"mangaList":[{"id":12,"title":"Title","sourceId":"1","url":"/tes"}],"hasNextPage":false}"#).unwrap();
     let manga = list.manga_list[0].clone();
     app.receive_extension(&ctx, Response::Results("".into(), 1, list));
     let visible = |app: &mut AppState, name: &str| {
@@ -328,14 +330,14 @@ fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
         );
         assert!(output.shapes.iter().any(|s|matches!(&s.shape,Shape::Text(t) if t.galley.text()==name && s.clip_rect.contains(t.visual_bounding_rect().center()))),"missing {name}");
     };
-    visible(&mut app, "Daftar bab");
+    visible(&mut app, "Chapter list");
     let chapters = serde_json::from_str(
-        r#"[{"id":1,"name":"Bab","index":1,"pageCount":1,"mangaId":12,"url":"/1"}]"#,
+        r#"[{"id":1,"name":"Chapter","index":1,"pageCount":1,"mangaId":12,"url":"/1"}]"#,
     )
     .unwrap();
     app.receive_extension(&ctx, Response::Chapters(manga, chapters));
-    visible(&mut app, "Unduh & baca");
-    let book = dir.path().join("Judul");
+    visible(&mut app, "Download & read");
+    let book = dir.path().join("Title");
     fs::create_dir(&book).unwrap();
     image::RgbImage::new(8, 8).save(book.join("1.png")).unwrap();
     store.import(&book).unwrap();
@@ -344,7 +346,7 @@ fn dropped_apk_waits_for_confirmation_and_download_opens_reader() {
     until_page(&ctx, &mut app, 1);
     frame(&ctx, &mut app, press(Key::Escape));
     assert!(app.reader.is_none());
-    visible(&mut app, "Unduh & baca");
+    visible(&mut app, "Download & read");
 }
 
 #[test]
@@ -364,7 +366,7 @@ fn connected_desktop_offers_repository_browsing_without_installing() {
         },
         |ctx| app.render(ctx),
     );
-    assert!(output.shapes.iter().any(|s|matches!(&s.shape,Shape::Text(t) if t.galley.text()=="Repositori" && s.clip_rect.contains(t.visual_bounding_rect().center()))),"missing repository browser");
+    assert!(output.shapes.iter().any(|s|matches!(&s.shape,Shape::Text(t) if t.galley.text()=="Repositories" && s.clip_rect.contains(t.visual_bounding_rect().center()))),"missing repository browser");
     assert!(app.work.is_none());
 }
 
@@ -379,8 +381,8 @@ fn repository_package_click_requires_confirmation_and_cancel_keeps_selection() {
     let client = Client::new("http://127.0.0.1:1", "", "").unwrap();
     app.receive_extension(&ctx, extensions::Response::Connected(client, vec![]));
     let catalog=serde_json::from_str(r#"{
-        "extensionStores":[{"name":"Contoh","indexUrl":"https://example.org/repo.json"}],
-        "extensions":[{"name":"Uji","lang":"id","pkgName":"dev.test","versionName":"1.4.1",
+        "extensionStores":[{"name":"Example","indexUrl":"https://example.org/repo.json"}],
+        "extensions":[{"name":"Test","lang":"id","pkgName":"dev.test","versionName":"1.4.1",
         "isInstalled":false,"hasUpdate":false,"isObsolete":false,"storeIndexUrl":"https://example.org/repo.json",
         "apkUrl":"https://example.org/apk/demo.apk"}]}"#).unwrap();
     app.receive_extension(&ctx, extensions::Response::Repositories(catalog, None));
@@ -422,9 +424,9 @@ fn repository_package_click_requires_confirmation_and_cancel_keeps_selection() {
         }
         assert!(app.work.is_none());
     };
-    click(&mut app, "Pasang");
-    click(&mut app, "Batal");
-    click(&mut app, "Pasang");
+    click(&mut app, "Install");
+    click(&mut app, "Cancel");
+    click(&mut app, "Install");
 }
 
 fn render(ctx: &Context, app: &mut AppState, events: Vec<Event>) -> FullOutput {
@@ -511,7 +513,7 @@ fn wait_idle(ctx: &Context, app: &mut AppState) {
 }
 
 fn make_book(dir: &std::path::Path) -> PathBuf {
-    let book = dir.join("Jalur Senja");
+    let book = dir.join("Twilight Trail");
     fs::create_dir(&book).unwrap();
     for page in 1..=2 {
         image::RgbImage::new(15, 25)
@@ -524,8 +526,8 @@ fn make_book(dir: &std::path::Path) -> PathBuf {
 #[test]
 fn import_job_blocks_reader_and_mutating_controls_until_result() {
     let dir = tempfile::tempdir().unwrap();
-    let book = dir.path().join("Jalur Senja");
-    for title in ["Bab 1", "Bab 2"] {
+    let book = dir.path().join("Twilight Trail");
+    for title in ["Chapter 1", "Chapter 2"] {
         let chapter_dir = book.join(title);
         fs::create_dir_all(&chapter_dir).unwrap();
         for page in 1..=2 {
@@ -561,24 +563,24 @@ fn import_job_blocks_reader_and_mutating_controls_until_result() {
             .as_ref()
             .unwrap()
             .0
-            .contains("Impor sedang berjalan. Baca setelah selesai.")
+            .contains("Import is running. Read after it finishes.")
     );
 
     app.details(&series);
     let before = store.snapshot().unwrap();
     let revision = before.revision;
-    click_text(&ctx, &mut app, "Selesai");
+    click_text(&ctx, &mut app, "Finished");
     assert_eq!(store.snapshot().unwrap().revision, revision);
-    click_text(&ctx, &mut app, "Penanda");
+    click_text(&ctx, &mut app, "Bookmark");
     assert_eq!(store.snapshot().unwrap().revision, revision);
-    click_text(&ctx, &mut app, "Favorit");
+    click_text(&ctx, &mut app, "Favorite");
     assert_eq!(store.snapshot().unwrap().revision, revision);
-    click_text(&ctx, &mut app, "Lanjut baca");
+    click_text(&ctx, &mut app, "Continue reading");
     assert!(app.reader.is_none());
     assert_eq!(store.snapshot().unwrap().revision, revision);
 
     app.go(Tab::Shelf);
-    click_text(&ctx, &mut app, "Lanjutkan");
+    click_text(&ctx, &mut app, "Continue");
     assert!(app.reader.is_none());
     let after_attempts = store.snapshot().unwrap();
     assert_eq!(after_attempts.revision, revision);
@@ -588,7 +590,7 @@ fn import_job_blocks_reader_and_mutating_controls_until_result() {
     wait_idle(&ctx, &mut app);
     assert!(!app.is_importing());
     assert_eq!(app.report, Some(BackupReport::default()));
-    assert!(app.message.as_ref().unwrap().0.contains("Cadangan diimpor"));
+    assert!(app.message.as_ref().unwrap().0.contains("Backup imported"));
     app.open_chapter(&series, &chapter);
     assert!(app.reader.is_some());
 
@@ -599,7 +601,7 @@ fn import_job_blocks_reader_and_mutating_controls_until_result() {
             .as_ref()
             .unwrap()
             .0
-            .contains("Tutup pembaca sebelum mengimpor cadangan.")
+            .contains("Close the reader before importing a backup.")
     );
 
     frame(&ctx, &mut app, press(Key::Escape));
@@ -616,7 +618,7 @@ fn import_job_blocks_reader_and_mutating_controls_until_result() {
             .as_ref()
             .unwrap()
             .0
-            .contains("Tunggu proses sebelumnya selesai.")
+            .contains("Wait for the previous process to finish.")
     );
     release.send(()).unwrap();
     wait_idle(&ctx, &mut app);
@@ -642,9 +644,9 @@ fn import_error_keeps_previous_report_and_clears_mark() {
     };
     app.report = Some(previous.clone());
 
-    assert!(app.launch_import(&ctx, |_| Err(anyhow::anyhow!("rusak"))));
+    assert!(app.launch_import(&ctx, |_| Err(anyhow::anyhow!("corrupt"))));
     wait_idle(&ctx, &mut app);
-    assert!(app.message.as_ref().unwrap().0.contains("rusak"));
+    assert!(app.message.as_ref().unwrap().0.contains("corrupt"));
     assert!(!app.is_importing());
     assert_eq!(app.report, Some(previous.clone()));
 
@@ -655,7 +657,7 @@ fn import_error_keeps_previous_report_and_clears_mark() {
             .as_ref()
             .unwrap()
             .0
-            .contains("Pekerjaan latar berhenti.")
+            .contains("Background job stopped.")
     );
     assert!(!app.is_importing());
     assert_eq!(app.report, Some(previous));
@@ -701,61 +703,61 @@ fn backup_panel_shows_report_and_dismisses() {
         },
         failures: vec![FailureGroup {
             entity: Entity::Chapter,
-            reason: "Bab tanpa URL",
+            reason: "Chapter without URL",
             count: 1,
-            examples: vec!["Contoh".into()],
+            examples: vec!["Example".into()],
         }],
         sources: vec![
             SourceReport {
                 id: "123".into(),
-                name: "Terpasang".into(),
+                name: "Installed".into(),
                 series: 4,
                 extension: ExtensionStatus::Installed,
             },
             SourceReport {
                 id: "456".into(),
-                name: "KomikIndo".into(),
+                name: "ComicIndo".into(),
                 series: 2,
                 extension: ExtensionStatus::Missing {
-                    name: Some("KomikIndo".into()),
+                    name: Some("ComicIndo".into()),
                     package: Some("pkg".into()),
                 },
             },
             SourceReport {
                 id: "789".into(),
-                name: "Belum".into(),
+                name: "Pending".into(),
                 series: 1,
-                extension: ExtensionStatus::Unchecked("Suwayomi belum terhubung".into()),
+                extension: ExtensionStatus::Unchecked("Suwayomi is not connected".into()),
             },
         ],
     });
     app.go(Tab::Settings);
     let output = render(&ctx, &mut app, vec![]);
     for needle in [
-        "Laporan impor",
-        "Seri: Baru: 2  Digabung: 1  Dilewati: 0",
-        "Bab: Baru: 3  Digabung: 4  Dilewati: 1",
-        "Kategori: Baru: 1  Digabung: 1  Dilewati: 1",
-        "Tautan pelacak: Baru: 1  Digabung: 0  Dilewati: 0",
-        "Riwayat: Baru: 0  Digabung: 2  Dilewati: 0",
-        "Catatan dilewati",
-        "1× Bab: Bab tanpa URL — Contoh",
-        "Sumber tanpa ekstensi terpasang",
-        "KomikIndo (456) — 2 seri — tidak ditemukan ekstensi terpasang — paket pkg",
-        "Belum diperiksa",
-        "Belum (789) — 1 seri — belum diperiksa: Suwayomi belum terhubung",
-        "Ekstensi terpasang",
-        "Terpasang (123) — 4 seri",
+        "Import report",
+        "Series: New: 2  Merged: 1  Skipped: 0",
+        "Chapters: New: 3  Merged: 4  Skipped: 1",
+        "Categories: New: 1  Merged: 1  Skipped: 1",
+        "Tracking links: New: 1  Merged: 0  Skipped: 0",
+        "History: New: 0  Merged: 2  Skipped: 0",
+        "Skipped records",
+        "1× Chapter: Chapter without URL — Example",
+        "Sources without an installed extension",
+        "ComicIndo (456) — 2 series — no installed extension found — package pkg",
+        "Not checked",
+        "Pending (789) — 1 series — not checked: Suwayomi is not connected",
+        "Installed extensions",
+        "Installed (123) — 4 series",
     ] {
         assert!(has_text(&output, needle), "missing {needle}");
     }
     let installed: Vec<_> = visible_texts(&output)
         .into_iter()
-        .filter(|text| text.contains("Terpasang"))
+        .filter(|text| text.contains("Installed ("))
         .collect();
-    assert_eq!(installed, vec!["Terpasang (123) — 4 seri"]);
+    assert_eq!(installed, vec!["Installed (123) — 4 series"]);
 
-    click_text(&ctx, &mut app, "Tutup laporan");
+    click_text(&ctx, &mut app, "Close report");
     assert!(app.report.is_none());
 }
 
@@ -770,10 +772,10 @@ fn settings_offers_mihon_backup_import() {
     let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
     app.go(Tab::Settings);
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Impor cadangan Mihon"));
+    assert!(has_text(&output, "Import Mihon backup"));
     assert!(has_text(
         &output,
-        "Pilih berkas .tachibk atau .proto.gz hasil ekspor Mihon."
+        "Select a .tachibk or .proto.gz file exported from Mihon."
     ));
     assert!(app.import_ready());
 
@@ -784,7 +786,7 @@ fn settings_offers_mihon_backup_import() {
     }));
     assert!(!app.import_ready());
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Impor cadangan Mihon"));
+    assert!(has_text(&output, "Import Mihon backup"));
     release.send(()).unwrap();
     wait_idle(&ctx, &mut app);
     assert!(app.import_ready());
@@ -937,18 +939,27 @@ fn remote_backup_bytes() -> Vec<u8> {
     let manga = bf::manga(&[
         bf::int(1, 123),
         bf::bytes(2, b"/m/1"),
-        bf::bytes(3, b"Komik Jauh"),
+        bf::bytes(3, b"Faraway Comic"),
         bf::bytes(4, b"Art"),
         bf::int(17, 1),
-        bf::bytes(16, &bf::chapter("/j/1", "Bab Jauh 1", true, false, 3)),
-        bf::bytes(16, &bf::chapter("/j/2", "Bab Jauh 2", false, false, 0)),
-        bf::bytes(16, &bf::chapter("/j/3", "Bab Jauh 3", false, false, 0)),
+        bf::bytes(
+            16,
+            &bf::chapter("/j/1", "Faraway Chapter 1", true, false, 3),
+        ),
+        bf::bytes(
+            16,
+            &bf::chapter("/j/2", "Faraway Chapter 2", false, false, 0),
+        ),
+        bf::bytes(
+            16,
+            &bf::chapter("/j/3", "Faraway Chapter 3", false, false, 0),
+        ),
         bf::bytes(104, &bf::history("/j/1", 500, 10)),
     ]);
     bf::backup(&[
-        bf::bytes(2, &bf::category("Aksi", 1)),
-        bf::bytes(2, &bf::category("Fiksi", 2)),
-        bf::bytes(101, &bf::source("KomikIndo", 123)),
+        bf::bytes(2, &bf::category("Action", 1)),
+        bf::bytes(2, &bf::category("Fiction", 2)),
+        bf::bytes(101, &bf::source("ComicIndo", 123)),
         bf::bytes(1, &manga),
     ])
 }
@@ -1001,47 +1012,50 @@ fn categories_can_be_added_and_toggled_from_detail() {
         .data
         .series
         .iter()
-        .find(|s| s.title == "Komik Jauh")
+        .find(|s| s.title == "Faraway Comic")
         .unwrap()
         .clone();
-    assert_eq!(category_names_of(&app, remote.id), vec!["Aksi"]);
+    assert_eq!(category_names_of(&app, remote.id), vec!["Action"]);
 
     app.details(&remote);
     let output = render(&ctx, &mut app, vec![]);
-    assert!(find_text(&output, "Aksi").is_some());
-    assert!(find_text(&output, "Fiksi").is_some());
-    assert!(find_text(&output, "Tambah").is_some());
+    assert!(find_text(&output, "Action").is_some());
+    assert!(find_text(&output, "Fiction").is_some());
+    assert!(find_text(&output, "Add").is_some());
 
-    click_text(&ctx, &mut app, "Fiksi");
-    assert_eq!(category_names_of(&app, remote.id), vec!["Aksi", "Fiksi"]);
+    click_text(&ctx, &mut app, "Fiction");
+    assert_eq!(
+        category_names_of(&app, remote.id),
+        vec!["Action", "Fiction"]
+    );
     app.details(&remote);
-    click_text(&ctx, &mut app, "Fiksi");
-    assert_eq!(category_names_of(&app, remote.id), vec!["Aksi"]);
+    click_text(&ctx, &mut app, "Fiction");
+    assert_eq!(category_names_of(&app, remote.id), vec!["Action"]);
 
     app.details(&remote);
-    app.edit = "Baru".into();
-    click_text(&ctx, &mut app, "Tambah");
+    app.edit = "New".into();
+    click_text(&ctx, &mut app, "Add");
     assert!(app.edit.is_empty());
-    assert_eq!(category_names_of(&app, remote.id), vec!["Aksi", "Baru"]);
+    assert_eq!(category_names_of(&app, remote.id), vec!["Action", "New"]);
     let categories = app
         .data
         .categories
         .iter()
         .map(|c| c.name.clone())
         .collect::<Vec<_>>();
-    assert!(categories.contains(&"Baru".to_owned()));
+    assert!(categories.contains(&"New".to_owned()));
 
     app.go(Tab::Shelf);
-    app.category = "Aksi".into();
+    app.category = "Action".into();
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Komik Jauh"));
-    assert!(!has_text(&output, "Jalur Senja"));
-    assert!(has_text(&output, "3 bab  •  Aksi"));
+    assert!(has_text(&output, "Faraway Comic"));
+    assert!(!has_text(&output, "Twilight Trail"));
+    assert!(has_text(&output, "3 chapters  •  Action"));
 
     app.category.clear();
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Komik Jauh"));
-    assert!(has_text(&output, "Jalur Senja"));
+    assert!(has_text(&output, "Faraway Comic"));
+    assert!(has_text(&output, "Twilight Trail"));
 }
 
 #[test]
@@ -1059,60 +1073,60 @@ fn remote_chapters_are_listed_but_cannot_open() {
         .data
         .series
         .iter()
-        .find(|s| s.title == "Komik Jauh")
+        .find(|s| s.title == "Faraway Comic")
         .unwrap()
         .clone();
     let series_id = remote.id;
 
     app.go(Tab::History);
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Bab Jauh 1"));
-    assert!(has_text(&output, "Belum diunduh"));
-    click_text_containing(&ctx, &mut app, "Belum diunduh");
+    assert!(has_text(&output, "Faraway Chapter 1"));
+    assert!(has_text(&output, "Not downloaded"));
+    click_text_containing(&ctx, &mut app, "Not downloaded");
     assert!(app.reader.is_none());
     assert!(
         app.message
             .as_ref()
             .unwrap()
             .0
-            .contains("Bab ini belum memiliki berkas lokal.")
+            .contains("This chapter has no local file yet.")
     );
 
     app.go(Tab::Updates);
     app.message = None;
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Bab Jauh 3"));
-    assert!(has_text(&output, "Belum diunduh"));
-    click_text_containing(&ctx, &mut app, "Belum diunduh");
+    assert!(has_text(&output, "Faraway Chapter 3"));
+    assert!(has_text(&output, "Not downloaded"));
+    click_text_containing(&ctx, &mut app, "Not downloaded");
     assert!(app.reader.is_none());
     assert!(
         app.message
             .as_ref()
             .unwrap()
             .0
-            .contains("Bab ini belum memiliki berkas lokal.")
+            .contains("This chapter has no local file yet.")
     );
 
     app.details(&remote);
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Bab Jauh 2"));
-    assert!(has_text(&output, "Belum diunduh"));
+    assert!(has_text(&output, "Faraway Chapter 2"));
+    assert!(has_text(&output, "Not downloaded"));
     app.message = None;
-    click_text(&ctx, &mut app, "Bab Jauh 2");
+    click_text(&ctx, &mut app, "Faraway Chapter 2");
     assert!(app.reader.is_none());
     assert!(
         app.message
             .as_ref()
             .unwrap()
             .0
-            .contains("Bab ini belum memiliki berkas lokal.")
+            .contains("This chapter has no local file yet.")
     );
 
     app.details(&remote);
-    click_text(&ctx, &mut app, "Penanda");
+    click_text(&ctx, &mut app, "Bookmark");
     assert!(snapshot_chapter(&store, series_id, "/j/3").bookmark);
     app.details(&remote);
-    click_text(&ctx, &mut app, "Selesai");
+    click_text(&ctx, &mut app, "Finished");
     assert!(!snapshot_chapter(&store, series_id, "/j/1").read);
 
     store
@@ -1126,11 +1140,11 @@ fn remote_chapters_are_listed_but_cannot_open() {
     }));
     app.details(&remote);
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Belum diunduh"));
+    assert!(has_text(&output, "Not downloaded"));
     let before = store.snapshot().unwrap();
-    click_text(&ctx, &mut app, "Bab Jauh 2");
-    click_text(&ctx, &mut app, "Selesai");
-    click_text(&ctx, &mut app, "Penanda");
+    click_text(&ctx, &mut app, "Faraway Chapter 2");
+    click_text(&ctx, &mut app, "Finished");
+    click_text(&ctx, &mut app, "Bookmark");
     assert!(app.reader.is_none());
     assert!(app.message.is_none());
     let after = store.snapshot().unwrap();
@@ -1143,7 +1157,7 @@ fn remote_chapters_are_listed_but_cannot_open() {
 fn resume_and_chapter_navigation_skip_remote_chapters() {
     use horust::{Chapter, Series};
     let remote_only = Series {
-        title: "Jauh".into(),
+        title: "Faraway".into(),
         chapters: vec![
             Chapter {
                 url: Some("/r1".into()),
@@ -1154,7 +1168,7 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
             },
             Chapter {
                 url: Some("/r2".into()),
-                name: "Remote Dua".into(),
+                name: "Remote Two".into(),
                 read: false,
                 last_read: 200,
                 ..Default::default()
@@ -1163,17 +1177,17 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
         ..Default::default()
     };
     let mixed = Series {
-        title: "Campur".into(),
+        title: "Mixed".into(),
         chapters: vec![
             Chapter {
                 url: Some("/r1".into()),
-                name: "Remote Baru".into(),
+                name: "New Remote".into(),
                 read: false,
                 last_read: 100,
                 ..Default::default()
             },
             Chapter {
-                name: "Lokal A".into(),
+                name: "Local A".into(),
                 path: Some(PathBuf::from("a")),
                 pages: 2,
                 read: true,
@@ -1181,7 +1195,7 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
                 ..Default::default()
             },
             Chapter {
-                name: "Lokal B".into(),
+                name: "Local B".into(),
                 path: Some(PathBuf::from("b")),
                 pages: 2,
                 read: false,
@@ -1190,7 +1204,7 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
             },
             Chapter {
                 url: Some("/r2".into()),
-                name: "Remote Lama".into(),
+                name: "Old Remote".into(),
                 read: false,
                 last_read: 200,
                 ..Default::default()
@@ -1198,34 +1212,34 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
         ],
         ..Default::default()
     };
-    assert_eq!(shelf::next(&mixed).unwrap().name, "Lokal B");
+    assert_eq!(shelf::next(&mixed).unwrap().name, "Local B");
     assert_eq!(shelf::last_local(&mixed), 40);
     assert!(shelf::continuation(&[&remote_only]).is_none());
     let (picked, chapter) = shelf::continuation(&[&remote_only, &mixed]).unwrap();
-    assert_eq!(picked.title, "Campur");
-    assert_eq!(chapter.name, "Lokal B");
+    assert_eq!(picked.title, "Mixed");
+    assert_eq!(chapter.name, "Local B");
     let nav = Series {
         chapters: vec![
             Chapter {
-                name: "Lokal A".into(),
+                name: "Local A".into(),
                 path: Some(PathBuf::from("a")),
                 pages: 2,
                 ..Default::default()
             },
             Chapter {
                 url: Some("/tengah".into()),
-                name: "Remote Tengah".into(),
+                name: "Remote Middle".into(),
                 ..Default::default()
             },
             Chapter {
-                name: "Lokal B".into(),
+                name: "Local B".into(),
                 path: Some(PathBuf::from("b")),
                 pages: 2,
                 ..Default::default()
             },
             Chapter {
                 url: Some("/ujung".into()),
-                name: "Remote Ujung".into(),
+                name: "Remote End".into(),
                 ..Default::default()
             },
         ],
@@ -1239,8 +1253,8 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
     assert_eq!(reader::neighbor(&nav, 3, false), Some(2));
 
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("Campur");
-    for title in ["Lokal A", "Lokal B"] {
+    let root = dir.path().join("Mixed");
+    for title in ["Local A", "Local B"] {
         let chapter_dir = root.join(title);
         fs::create_dir_all(&chapter_dir).unwrap();
         for page in 1..=2 {
@@ -1254,14 +1268,17 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
     let campur = bf::manga(&[
         bf::int(1, 123),
         bf::bytes(2, b"/m/campur"),
-        bf::bytes(3, b"Campur"),
-        bf::bytes(16, &bf::chapter("/awal", "Jauh Awal", false, false, 0)),
+        bf::bytes(3, b"Mixed"),
+        bf::bytes(16, &bf::chapter("/awal", "Faraway Start", false, false, 0)),
     ]);
     let jauh = bf::manga(&[
         bf::int(1, 123),
         bf::bytes(2, b"/m/1"),
-        bf::bytes(3, b"Komik Jauh"),
-        bf::bytes(16, &bf::chapter("/j/1", "Bab Jauh 1", false, false, 0)),
+        bf::bytes(3, b"Faraway Comic"),
+        bf::bytes(
+            16,
+            &bf::chapter("/j/1", "Faraway Chapter 1", false, false, 0),
+        ),
     ]);
     let payload = bf::backup(&[bf::bytes(1, &campur), bf::bytes(1, &jauh)]);
     store
@@ -1293,19 +1310,19 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
         insert(
             100,
             None,
-            "Lokal A",
-            Some(root.join("Lokal A").to_string_lossy().into_owned()),
+            "Local A",
+            Some(root.join("Local A").to_string_lossy().into_owned()),
             Some(2),
         );
-        insert(101, Some("/tengah"), "Jauh Tengah", None, None);
+        insert(101, Some("/tengah"), "Faraway Middle", None, None);
         insert(
             102,
             None,
-            "Lokal B",
-            Some(root.join("Lokal B").to_string_lossy().into_owned()),
+            "Local B",
+            Some(root.join("Local B").to_string_lossy().into_owned()),
             Some(2),
         );
-        insert(103, Some("/ujung"), "Jauh Ujung", None, None);
+        insert(103, Some("/ujung"), "Faraway End", None, None);
         conn.execute("UPDATE meta SET value = 103 WHERE key = 'last_id'", [])
             .unwrap();
     }
@@ -1315,13 +1332,13 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
     let mixed = data
         .series
         .iter()
-        .find(|s| s.title == "Campur")
+        .find(|s| s.title == "Mixed")
         .unwrap()
         .clone();
     let remote_only = data
         .series
         .iter()
-        .find(|s| s.title == "Komik Jauh")
+        .find(|s| s.title == "Faraway Comic")
         .unwrap()
         .clone();
     assert_eq!(
@@ -1330,37 +1347,37 @@ fn resume_and_chapter_navigation_skip_remote_chapters() {
             .iter()
             .map(|c| c.name.as_str())
             .collect::<Vec<_>>(),
-        vec!["Jauh Tengah", "Jauh Ujung", "Lokal A", "Lokal B"]
+        vec!["Faraway Middle", "Faraway End", "Local A", "Local B"]
     );
 
     app.details(&remote_only);
     let output = render(&ctx, &mut app, vec![]);
-    assert!(!has_text(&output, "Mulai baca"));
-    assert!(!has_text(&output, "Lanjut baca"));
+    assert!(!has_text(&output, "Start reading"));
+    assert!(!has_text(&output, "Continue reading"));
 
     app.details(&mixed);
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Mulai baca"));
-    click_text(&ctx, &mut app, "Mulai baca");
+    assert!(has_text(&output, "Start reading"));
+    click_text(&ctx, &mut app, "Start reading");
     assert!(app.reader.is_some());
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Campur   /   Lokal A"));
+    assert!(has_text(&output, "Mixed   /   Local A"));
 
-    click_text(&ctx, &mut app, "Bab lalu");
+    click_text(&ctx, &mut app, "Previous chapter");
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Campur   /   Lokal A"));
+    assert!(has_text(&output, "Mixed   /   Local A"));
 
-    click_text(&ctx, &mut app, "Bab berikut");
+    click_text(&ctx, &mut app, "Next chapter");
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Campur   /   Lokal B"));
+    assert!(has_text(&output, "Mixed   /   Local B"));
 
-    click_text(&ctx, &mut app, "Bab berikut");
+    click_text(&ctx, &mut app, "Next chapter");
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Campur   /   Lokal B"));
+    assert!(has_text(&output, "Mixed   /   Local B"));
 
-    click_text(&ctx, &mut app, "Bab lalu");
+    click_text(&ctx, &mut app, "Previous chapter");
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Campur   /   Lokal A"));
+    assert!(has_text(&output, "Mixed   /   Local A"));
 
     for _ in 0..20 {
         render(&ctx, &mut app, vec![]);
@@ -1378,10 +1395,10 @@ fn remote_only_series_shows_placeholder_cover() {
     let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
     let remote = app.data.series[0].clone();
     let error = remote.cover().unwrap_err().to_string();
-    assert!(error.contains("Sampul tidak tersedia"), "{error}");
+    assert!(error.contains("Cover is not available"), "{error}");
 
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Komik Jauh"));
+    assert!(has_text(&output, "Faraway Comic"));
     let mut placeholder = false;
     for _ in 0..200 {
         render(&ctx, &mut app, vec![]);
@@ -1393,8 +1410,8 @@ fn remote_only_series_shows_placeholder_cover() {
     }
     assert!(placeholder, "cover job never reported an error");
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Komik Jauh"));
+    assert!(has_text(&output, "Faraway Comic"));
     app.details(&remote);
     let output = render(&ctx, &mut app, vec![]);
-    assert!(has_text(&output, "Belum diunduh"));
+    assert!(has_text(&output, "Not downloaded"));
 }

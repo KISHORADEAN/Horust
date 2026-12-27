@@ -113,7 +113,7 @@ impl AppState {
                         }
                     }
                 }
-                self.notify("Bab tersimpan di pustaka.");
+                self.notify("Chapter saved to the library.");
             }
         }
     }
@@ -121,18 +121,18 @@ impl AppState {
     pub(super) fn show_extensions(&mut self, ui: &mut Ui) {
         let mut disconnect = false;
         ui.horizontal(|ui| {
-            ui.heading("Ekstensi Android");
+            ui.heading("Android extensions");
             if self.extensions.client.is_some() {
                 let local = self.extensions.local.is_some();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     disconnect = ui
                         .add_enabled(
                             self.work.is_none(),
-                            Button::new(if local { "Hentikan" } else { "Putuskan" }),
+                            Button::new(if local { "Stop" } else { "Disconnect" }),
                         )
                         .clicked();
                     let label = if local {
-                        "Suwayomi lokal"
+                        "Local Suwayomi"
                     } else {
                         &self.extensions.address
                     };
@@ -197,25 +197,26 @@ impl AppState {
                                 Change::Repository(edit) => return edit.execute(&client),
                                 Change::Install(file) => {
                                     client.install_apk(&file)?;
-                                    "APK terpasang. Pilih sumber untuk mulai membaca."
+                                    "APK installed. Choose a source to start reading."
                                 }
                                 Change::Remove(extension) => {
                                     client.uninstall(&extension.pkg_name)?;
-                                    "Ekstensi dilepas. Bab lokal tetap tersimpan."
+                                    "Extension removed. Local chapters are kept."
                                 }
                             };
                             Response::Sources(
                                 client
                                     .sources()
-                                    .context("Operasi selesai. Muat ulang daftar sumber")?,
+                                    .context("Operation complete. Reload the source list")?,
                                 message,
                             )
                         }
                         Action::Refresh => {
-                            Response::Sources(client.sources()?, "Daftar sumber diperbarui.")
+                            Response::Sources(client.sources()?, "Source list refreshed.")
                         }
                         Action::Search(q, page) => {
-                            let list = client.search(&source.context("Pilih sumber")?, &q, page)?;
+                            let list =
+                                client.search(&source.context("Choose a source")?, &q, page)?;
                             Response::Results(q, page, list)
                         }
                         Action::Chapters(book) => {
@@ -242,28 +243,28 @@ impl State {
         let mut action = None;
         note(
             ui,
-            "Gunakan ekstensi Mihon dan Tachiyomi melalui Suwayomi. Bab yang diunduh bisa dibaca offline.",
+            "Use Mihon and Tachiyomi extensions via Suwayomi. Downloaded chapters can be read offline.",
         );
         ScrollArea::vertical().id_salt("setup").show(ui,|ui|{
             if let Some(Change::Install(path))=&self.confirm{
                 let mut cancel=false;
                 ui.horizontal(|ui|{
-                    cancel=ui.button("Batal").clicked();
-                    short(ui,&format!("Hubungkan server untuk memasang {}",path.file_name().unwrap_or_default().to_string_lossy()),14.,accent(ui));
+                    cancel=ui.button("Cancel").clicked();
+                    short(ui,&format!("Connect a server to install {}",path.file_name().unwrap_or_default().to_string_lossy()),14.,accent(ui));
                 });
                 if cancel{self.confirm=None;}
             }
             card(ui).show(ui,|ui|{
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Di komputer ini").strong().size(18.));
+                ui.label(RichText::new("On this computer").strong().size(18.));
                 if installed{
-                    note(ui,"Suwayomi 2.4.2373 siap. Server lokal berhenti saat aplikasi ditutup.");
-                    if ui.add(primary("Mulai lokal")).clicked(){action=Some(Action::Start);}
+                    note(ui,"Suwayomi 2.4.2373 is ready. The local server stops when the app closes.");
+                    if ui.add(primary("Start local")).clicked(){action=Some(Action::Start);}
                 }else{
-                    note(ui,"Unduh Suwayomi 2.4.2373 dan Java sekali dari GitHub (sekitar 330 MB). Server hanya menerima koneksi lokal.");
+                    note(ui,"Download Suwayomi 2.4.2373 and Java once from GitHub (about 330 MB). The server only accepts local connections.");
                     ui.horizontal_wrapped(|ui|{
-                        if ui.add(primary("Unduh dan mulai")).clicked(){action=Some(Action::Setup(None));}
-                        if ui.button("Pilih arsip resmi…").clicked()
+                        if ui.add(primary("Download and start")).clicked(){action=Some(Action::Setup(None));}
+                        if ui.button("Choose official archive…").clicked()
                             && let Some(file)=rfd::FileDialog::new().add_filter("Suwayomi", &["gz","zip"]).pick_file(){
                             action=Some(Action::Setup(Some(file)));
                         }
@@ -273,20 +274,20 @@ impl State {
             card(ui).show(ui,|ui|{
                 ui.set_width(ui.available_width());
                 ui.visuals_mut().extreme_bg_color=ui.visuals().panel_fill;
-                ui.label(RichText::new("Server Suwayomi sendiri").strong().size(18.));
+                ui.label(RichText::new("Your own Suwayomi server").strong().size(18.));
                 if ui.add(TextEdit::singleline(&mut self.address).hint_text("http://127.0.0.1:4567").desired_width(f32::INFINITY)).changed(){
                     self.user.clear();self.password.clear();
                 }
                 ui.horizontal_wrapped(|ui|{
-                    ui.add(TextEdit::singleline(&mut self.user).hint_text("Pengguna (opsional)").desired_width(160.));
-                    ui.add(TextEdit::singleline(&mut self.password).password(true).hint_text("Kata sandi").desired_width(155.));
-                    if ui.add_enabled(!self.address.trim().is_empty(),Button::new("Hubungkan")).clicked(){
+                    ui.add(TextEdit::singleline(&mut self.user).hint_text("Username (optional)").desired_width(160.));
+                    ui.add(TextEdit::singleline(&mut self.password).password(true).hint_text("Password").desired_width(155.));
+                    if ui.add_enabled(!self.address.trim().is_empty(),Button::new("Connect")).clicked(){
                         action=Some(Action::Connect);
                     }
                 });
-                note(ui,"Gunakan HTTPS atau HTTP di localhost. Login Basic hanya berlaku selama sesi ini.");
+                note(ui,"Use HTTPS or HTTP on localhost. Basic login only applies to this session.");
             });
-            note(ui,"Setelah terhubung, buka Repositori atau pasang APK dari berkas.");
+            note(ui,"Once connected, open Repositories or install an APK from a file.");
         });
         action
     }
@@ -294,7 +295,7 @@ impl State {
         let mut action = None;
         let local = self.local.is_some();
         let server = if local {
-            "Suwayomi lokal"
+            "Local Suwayomi"
         } else {
             self.address.as_str()
         };
@@ -307,22 +308,22 @@ impl State {
                     let label = match change {
                         Change::Repository(edit) => edit.confirm(ui, server),
                         Change::Install(path) => {
-                            ui.strong("Pasang ekstensi Android?");
+                            ui.strong("Install Android extension?");
                             ui.label(path.to_string_lossy());
-                            note(ui, format!("APK dikirim ke {server} dan dapat menjalankan kode dengan izin server."));
-                            note(ui, "Pasang hanya berkas dari penerbit yang kamu percaya.");
-                            "Percaya dan pasang"
+                            note(ui, format!("The APK is sent to {server} and can run code with the server's permissions."));
+                            note(ui, "Only install files from publishers you trust.");
+                            "Trust and install"
                         }
                         Change::Remove(ext) => {
-                            ui.strong(format!("Lepas {} dari {server}?", ext.name));
+                            ui.strong(format!("Remove {} from {server}?", ext.name));
                             ui.label(&ext.pkg_name);
-                            note(ui, "Semua pengguna server kehilangan akses ke ekstensi ini.");
-                            note(ui, "Unduhan desktop tetap ada.");
-                            "Lepas ekstensi"
+                            note(ui, "All server users lose access to this extension.");
+                            note(ui, "Desktop downloads are kept.");
+                            "Remove extension"
                         }
                     };
                     ui.horizontal(|ui| {
-                        cancel = ui.button("Batal").clicked();
+                        cancel = ui.button("Cancel").clicked();
                         apply = ui.add(primary(label)).clicked();
                     });
                 });
@@ -341,15 +342,15 @@ impl State {
         if let Some(packages) = &self.packages {
             let mut back = false;
             ui.horizontal(|ui| {
-                back = ui.button("‹  Kembali").clicked();
-                ui.strong(format!("{} ekstensi terpasang", packages.len()));
+                back = ui.button("‹  Back").clicked();
+                ui.strong(format!("{} installed extensions", packages.len()));
             });
             ScrollArea::vertical().id_salt("installed").show(ui, |ui| {
                 for ext in packages {
                     if row(
                         ui,
                         &format!("{}  ·  {}", ext.name, ext.version_name),
-                        "Lepas",
+                        "Remove",
                     )
                     .on_hover_text(&ext.pkg_name)
                     .clicked()
@@ -366,13 +367,13 @@ impl State {
         if let Some((book, chapters)) = &self.book {
             let mut back = false;
             ui.horizontal(|ui| {
-                back = ui.button("‹  Hasil").clicked();
+                back = ui.button("‹  Results").clicked();
                 short(ui, &book.title, 18., ui.visuals().text_color());
             });
             note(
                 ui,
                 format!(
-                    "{} bab  ·  Unduhan masuk ke pustaka secara otomatis.",
+                    "{} chapters  ·  Downloads are added to the library automatically.",
                     chapters.len()
                 ),
             );
@@ -381,7 +382,7 @@ impl State {
                 .show_rows(ui, 36., chapters.len(), |ui, range| {
                     for index in range {
                         let chapter = &chapters[index];
-                        if row(ui, &chapter.name, "Unduh & baca").clicked() {
+                        if row(ui, &chapter.name, "Download & read").clicked() {
                             action = Some(Action::Read(book.clone(), chapter.clone()));
                         }
                     }
@@ -392,27 +393,27 @@ impl State {
             return action;
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.add(primary("Pasang APK…")).clicked()
+            if ui.add(primary("Install APK…")).clicked()
                 && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Ekstensi Android", &["apk"])
+                    .add_filter("Android extension", &["apk"])
                     .pick_file()
             {
                 self.select_apk(path);
             }
-            if ui.button("Repositori").clicked() {
+            if ui.button("Repositories").clicked() {
                 action = Some(Action::Repositories);
             }
-            if ui.button("Terpasang").clicked() {
+            if ui.button("Installed").clicked() {
                 action = Some(Action::Packages);
             }
-            if ui.button("Muat ulang").clicked() {
+            if ui.button("Reload").clicked() {
                 action = Some(Action::Refresh);
             }
         });
         if self.sources.iter().all(|s| s.id == "0") {
             note(
                 ui,
-                "Belum ada sumber dari ekstensi. Tambahkan repositori atau pasang APK.",
+                "No extension sources yet. Add a repository or install an APK.",
             );
         }
         if self.sources.is_empty() {
@@ -435,13 +436,13 @@ impl State {
             let field = ui.add(
                 TextEdit::singleline(&mut self.query)
                     .desired_width((ui.available_width() - 125.).max(130.))
-                    .hint_text("Cari judul…"),
+                    .hint_text("Search titles…"),
             );
             if ui
                 .button(if self.query.trim().is_empty() {
-                    "Populer"
+                    "Popular"
                 } else {
-                    "Cari"
+                    "Search"
                 })
                 .clicked()
                 || (field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
@@ -454,7 +455,7 @@ impl State {
                 if ui.add_enabled(*page > 1, Button::new("‹")).clicked() {
                     action = Some(Action::Search(q.clone(), page - 1));
                 }
-                note(ui, format!("Halaman {page}"));
+                note(ui, format!("Page {page}"));
                 if ui
                     .add_enabled(results.has_next_page, Button::new("›"))
                     .clicked()
@@ -462,7 +463,7 @@ impl State {
                     action = Some(Action::Search(q.clone(), page + 1));
                 }
                 if results.manga_list.is_empty() {
-                    note(ui, "Tidak ada hasil.");
+                    note(ui, "No results.");
                 }
             });
             ScrollArea::vertical()
@@ -470,20 +471,20 @@ impl State {
                 .show_rows(ui, 36., results.manga_list.len(), |ui, range| {
                     for i in range {
                         let book = &results.manga_list[i];
-                        if row(ui, &book.title, "Daftar bab").clicked() {
+                        if row(ui, &book.title, "Chapter list").clicked() {
                             action = Some(Action::Chapters(book.clone()));
                         }
                     }
                 });
         } else {
-            note(ui, "Pilih sumber dan ketik judul, atau buka Populer.");
+            note(ui, "Choose a source and type a title, or open Popular.");
         }
         action
     }
 }
 fn source_label(s: &Source) -> String {
     if s.id == "0" {
-        "Folder lokal server".into()
+        "Server local folder".into()
     } else {
         format!("{} ({})", s.name, s.lang.to_uppercase())
     }

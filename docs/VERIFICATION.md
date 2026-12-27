@@ -1,62 +1,62 @@
-# Verifikasi Mihon Desktop 0.3.1
+# Mihon Desktop 0.3.1 Verification
 
-Pengujian lokal pada 25 Desember 2026 memakai macOS Apple Silicon, rustc 1.100.0 dan Zig 0.14.1. Hasil di bawah mencakup source pada branch lokal `desktop`.
+Local testing on December 25, 2026 used macOS Apple Silicon, rustc 1.100.0, and Zig 0.14.1. The results below cover the source on the local `desktop` branch.
 
-## Hasil
+## Results
 
-| Perintah | Hasil |
+| Command | Result |
 | --- | --- |
-| `cargo run --offline --locked --example setup_suwayomi` | Unduhan daring diverifikasi pada 0.2.0. Tes 0.3.1 memeriksa SHA-256 dan memasang ulang runtime dari arsip resmi di folder sementara. |
-| `sh tests/android-fixture/build.sh` | APK contoh terbuat dari [source uji](../tests/android-fixture/README.md) dan lolos uji ZIP. |
-| `MIHON_TEST_APK="$PWD/target/android-fixture/demo.apk" MIHON_TEST_ARCHIVE=/private/tmp/mihon-suwayomi-mac-arm64.tar.gz cargo test --locked --offline -- --include-ignored` | 40 lulus, 0 gagal. 10 tes OPDS, 14 tes navigasi dan antarmuka, 4 tes pustaka, 4 tes proses MCP, 5 tes repositori dan 3 tes Suwayomi. |
-| `cargo fmt --all -- --check` | Lulus. |
-| `cargo clippy --locked --offline --all-targets -- -D warnings` | Lulus, tanpa peringatan. |
-| `cargo build --release --locked --offline` | Kedua executable macOS arm64 berhasil dibuat. |
-| `cargo build --release --locked --offline --target x86_64-apple-darwin` | Kedua executable macOS Intel berhasil dibuat. |
-| `python3 scripts/package.py macos --intel target/x86_64-apple-darwin/release` | Paket universal dan bundel .app dibuat. |
-| `ZIG=/private/tmp/mihon-cross-tools/ziglang/zig CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=6 ./scripts/cross.sh` | Build rilis Windows x64 dan GNU/Linux x64 berhasil. Lokasi Zig ini khusus lingkungan pengujian. |
-| `python3 scripts/check_package.py` | Ketiga arsip lulus pemeriksaan checksum, format dan arsitektur. Server Mac dari arsip berhasil menjalankan initialize, tools/list dan list_library dalam dua mode. |
-| `(cd dist && shasum -a 256 -c *.sha256)` | Ketiga checksum sesuai. |
-| `codesign --verify --deep --strict --verbose=2 "dist/Mihon Desktop.app"` | Tanda tangan ad hoc valid. |
+| `cargo run --offline --locked --example setup_suwayomi` | Online download verified on 0.2.0. The 0.3.1 test verifies SHA-256 and reinstalls the runtime from the official archive in a temporary folder. |
+| `sh tests/android-fixture/build.sh` | Sample APK built from [test source](../tests/android-fixture/README.md) and passed ZIP checks. |
+| `MIHON_TEST_APK="$PWD/target/android-fixture/demo.apk" MIHON_TEST_ARCHIVE=/private/tmp/mihon-suwayomi-mac-arm64.tar.gz cargo test --locked --offline -- --include-ignored` | 40 passed, 0 failed. 10 OPDS tests, 14 navigation and UI tests, 4 library tests, 4 MCP process tests, 5 repository tests, and 3 Suwayomi tests. |
+| `cargo fmt --all -- --check` | Passed. |
+| `cargo clippy --locked --offline --all-targets -- -D warnings` | Passed, with no warnings. |
+| `cargo build --release --locked --offline` | Both macOS arm64 executables built successfully. |
+| `cargo build --release --locked --offline --target x86_64-apple-darwin` | Both macOS Intel executables built successfully. |
+| `python3 scripts/package.py macos --intel target/x86_64-apple-darwin/release` | Universal package and .app bundle created. |
+| `ZIG=/private/tmp/mihon-cross-tools/ziglang/zig CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=6 ./scripts/cross.sh` | Windows x64 and GNU/Linux x64 release builds succeeded. This Zig location is specific to the test environment. |
+| `python3 scripts/check_package.py` | All three archives passed checksum, format, and architecture checks. The Mac server from the archive successfully ran initialize, tools/list, and list_library in both modes. |
+| `(cd dist && shasum -a 256 -c *.sha256)` | All three checksums match. |
+| `codesign --verify --deep --strict --verbose=2 "dist/Mihon Desktop.app"` | Ad-hoc signature valid. |
 | `plutil -lint "dist/Mihon Desktop.app/Contents/Info.plist"` | OK. |
-| `python3 /private/tmp/mihon-ui-check/verify_v031.py` | Pengujian sementara menjalankan .app lokal dan hasil ekstraksi ZIP dengan CBZ tiga halaman. MCP menyimpan progres halaman 2 saat jendela aktif. Riwayat dan data tersimpan sama. |
+| `python3 /private/tmp/mihon-ui-check/verify_v031.py` | A temporary test ran the local .app and the extraction result of a three-page ZIP CBZ. MCP saved page 2 progress while the window was active. History and stored data matched. |
 
-Suwayomi v2.4.2373 menerima APK uji, memuat sumber berbahasa Indonesia dan mengembalikan hasil pencarian. Tes mengunduh tiga gambar dari loopback, membuka CBZ saat server berhenti, lalu memeriksa progres halaman 2 setelah server dimulai lagi. Sesudah APK dilepas, halaman 3 tetap bisa dibaca. Pengujian antarmuka mencakup pembatalan pemasangan setelah drag-and-drop, tombol daftar bab dan kembalinya pembaca ke tab Ekstensi.
+Suwayomi v2.4.2373 accepted the test APK, loaded an Indonesian-language source, and returned search results. The test downloads three images from loopback, opens the CBZ while the server is stopped, then verifies page 2 progress after the server starts again. After the APK is uninstalled, page 3 remains readable. UI tests cover cancelling installation after drag-and-drop, the chapter list button, and the reader returning to the Extensions tab.
 
-Pada versi 0.2.0 pengujian awal aplikasi lokal gagal dengan `SIGKILL (Code Signature Invalid)`. Skrip kini mengganti executable dengan berkas baru saat mengemas ulang. Kedua salinan aplikasi berhasil dijalankan setelah perbaikan. Fixture dan skrip di /private/tmp khusus pengujian lokal. Tes setara untuk logika pembaca serta pertukaran pesan ada di src/ui/tests.rs dan tests/mcp.rs.
+On version 0.2.0 the initial local app tests failed with `SIGKILL (Code Signature Invalid)`. The script now replaces the executable with a new file when repackaging. Both app copies ran successfully after the fix. Fixtures and scripts in /private/tmp are for local testing only. Equivalent tests for reader logic and message exchange are in src/ui/tests.rs and tests/mcp.rs.
 
-## Tautan Keiyoushi
+## Keiyoushi links
 
-Pada 0.3.0, menempelkan alamat halaman GitHub mengirim HTML ke pembaca Protobuf Suwayomi. Tes regresi mengonfirmasi alamat yang keliru. Versi 0.3.1 menerjemahkan `https://github.com/keiyoushi/extensions` ke [indeks resmi Keiyoushi](https://github.com/keiyoushi/extensions/raw/repo/index.pb) sebelum pemeriksaan duplikat dan konfirmasi.
+On 0.3.0, pasting the GitHub page address sent HTML to the Suwayomi Protobuf reader. A regression test confirms the wrong address. Version 0.3.1 translates `https://github.com/keiyoushi/extensions` to the [official Keiyoushi index](https://github.com/keiyoushi/extensions/raw/repo/index.pb) before the duplicate check and confirmation.
 
-Dalam profil sementara di macOS, pemanggilan `Client::add_repository` memakai URL halaman tersebut, lalu `Client::repositories` mengembalikan 1.777 entri, termasuk 96 dengan kode bahasa `id`. Angka dapat berubah. Tidak ada ekstensi pihak ketiga yang dipasang selama tes ini.
+In a temporary profile on macOS, calling `Client::add_repository` with that page URL, then `Client::repositories`, returned 1,777 entries, including 96 with language code `id`. Numbers may change. No third-party extensions were installed during this test.
 
-## Repositori ekstensi
+## Extension repositories
 
-Suwayomi menerima indeks uji `index.min.json` melalui API GraphQL. Repositori lokal hanya berisi APK dari source proyek. Tes memastikan daftar paket tidak memicu pemasangan dan alamat repositori yang berubah membatalkan tindakan. Versi 1.4.1 berhasil dipasang dan diperbarui ke 1.4.2. Setelah server dimulai ulang, repositori tetap ada. Sesudah repositori dihapus, ekstensi 1.4.2 masih terpasang.
+Suwayomi accepted the test index `index.min.json` via the GraphQL API. The local repository only contains APKs from the project source. The test verifies that listing packages does not trigger installation and that a changed repository address cancels the action. Version 1.4.1 was installed and updated to 1.4.2 successfully. After the server restarts, the repository remains. After the repository is removed, extension 1.4.2 is still installed.
 
-Tes repositori lokal sempat menghasilkan HTTP 404. Setelah soket yang diterima menunggu permintaan lengkap, pengujian khusus repositori dan seluruh rangkaian tes lulus.
+The local repository test briefly produced HTTP 404. After the accepted socket waits for the complete request, the repository tests and the entire test suite passed.
 
-Tes egui memeriksa tombol Repositori di jendela minimum, filter nama, paket, bahasa dan pembaruan. Klik Pasang lalu Batal mempertahankan daftar tanpa menjalankan pemasangan.
+egui tests check the Repositories button at minimum window size, and the name, package, language, and update filters. Clicking Install then Cancel keeps the list without running an installation.
 
-## Batas bukti
+## Evidence limits
 
-Windows dan Linux diuji melalui kompilasi silang serta pemeriksaan arsip dan executable. Keduanya belum dijalankan di OS asli. Irisan Intel dalam paket Mac belum diuji langsung pada Mac Intel. CI native tiga OS tersedia di .github/workflows/desktop.yml dan belum dijalankan di GitHub. Katalog diuji dengan server lokal. Belum ada pengujian terhadap katalog HTTPS milik pengguna.
+Windows and Linux were tested via cross-compilation and archive and executable checks. Neither has been run on the real OS. The Intel slice in the Mac package has not been tested directly on an Intel Mac. Native CI for three OSes is available in .github/workflows/desktop.yml and has not been run on GitHub. The catalog was tested with a local server. There has been no testing against a user's HTTPS catalog.
 
-Temuan dari source Android tercatat di [desain](superpowers/specs/2026-12-24-desktop-design.md). Proyek ini memakai implementasi Rust independen. Belum ada pengujian APK pihak ketiga, situs daring melalui ekstensi, atau server Suwayomi pengguna. Hasil uji APK hanya berlaku untuk contoh yang dibuat di proyek ini.
+Findings from the Android source are recorded in the [design](superpowers/specs/2026-12-24-desktop-design.md). This project uses an independent Rust implementation. There has been no testing of third-party APKs, online sites via extensions, or user Suwayomi servers. APK test results apply only to the sample built in this project.
 
-## Pustaka SQLite dan impor cadangan Mihon (branch `feat/backup-import`)
+## SQLite library and Mihon backup import (`feat/backup-import` branch)
 
-Pemeriksaan otomatis pada 27 Desember 2026 memakai macOS 27.3 arm64, rustc 1.100.0, dari commit `e52121c` ditambah dokumentasi README. Status: **otomatis lulus; penerimaan manual dengan ekspor Mihon asli belum dijalankan**, jadi fitur 1.1 belum ditandai selesai.
+Automated checks on December 27, 2026 used macOS 27.3 arm64, rustc 1.100.0, from commit `e52121c` plus the README documentation. Status: **automated pass; manual acceptance with a real Mihon export has not been run**, so feature 1.1 is not yet marked complete.
 
-| Perintah | Hasil |
+| Command | Result |
 | --- | --- |
-| `cargo fmt --all -- --check` | Lulus. |
-| `cargo clippy --locked --all-targets -- -D warnings` | Lulus, tanpa peringatan. |
-| `cargo test --locked` | 75 lulus, 0 gagal, 2 diabaikan: unit pustaka 17, unit aplikasi 22, `tests/backup.rs` 8, `tests/library.rs` 11, `tests/mcp.rs` 7, `tests/repository.rs` 4 (1 diabaikan), `tests/suwayomi.rs` 6 (1 diabaikan). |
-| `cargo build --locked --release` | Kedua executable release macOS arm64 berhasil dibuat. |
-| `python3 scripts/package.py macos` | Lulus; menghasilkan `dist/Horust-0.3.1-macos-arm64.zip` dengan SHA-256 `665ca8bfb1c90fb396582df62177c09cd02a580c44fb0a12fd619af9bb7be45f`. |
-| `rg -n "library\.json" src` | Hanya `src/library/db.rs`: pembacaan berkas lama di jalur migrasi dan pesan verifikasi cadangannya. Tidak ada pembacaan/penulisan `library.json` lain. |
-| `HORUST_REAL_BACKUP=/tmp/horust-real.tachibk cargo test --locked --lib real_backup_parses -- --nocapture` | Gagal: `Cadangan tidak berisi pustaka`. Berkas satu-satunya di host adalah cadangan otomatis Suwayomi 300 byte tanpa seri, bukan ekspor pustaka Mihon. |
+| `cargo fmt --all -- --check` | Passed. |
+| `cargo clippy --locked --all-targets -- -D warnings` | Passed, with no warnings. |
+| `cargo test --locked` | 75 passed, 0 failed, 2 ignored: 17 library unit tests, 22 app unit tests, `tests/backup.rs` 8, `tests/library.rs` 11, `tests/mcp.rs` 7, `tests/repository.rs` 4 (1 ignored), `tests/suwayomi.rs` 6 (1 ignored). |
+| `cargo build --locked --release` | Both macOS arm64 release executables built successfully. |
+| `python3 scripts/package.py macos` | Passed; produced `dist/Horust-0.3.1-macos-arm64.zip` with SHA-256 `665ca8bfb1c90fb396582df62177c09cd02a580c44fb0a12fd619af9bb7be45f`. |
+| `rg -n "library\.json" src` | Only `src/library/db.rs`: reading the legacy file in the migration path and its backup verification message. No other `library.json` reads/writes. |
+| `HORUST_REAL_BACKUP=/tmp/horust-real.tachibk cargo test --locked --lib real_backup_parses -- --nocapture` | Failed: `Backup contains no library`. The only file on the host is a 300-byte automatic Suwayomi backup with no series, not a Mihon library export. |
 
-Belum diverifikasi: impor ekspor `.tachibk` asli dari Mihon, laporan sumber dengan Suwayomi terhubung, impor ulang pada data asli, migrasi `library.json` berisi komik pengguna nyata, dan penguncian antarmuka saat impor pada aplikasi rilis (semuanya diuji dengan fixture sintetis dan tes otomatis). Langkah penerimaan manual di rencana Task 9 tetap wajib sebelum 1.1 dinyatakan selesai.
+Not yet verified: importing a real `.tachibk` export from Mihon, the source report with Suwayomi connected, re-import on real data, migrating a `library.json` containing real user comics, and UI locking during import in the release app (all tested with synthetic fixtures and automated tests). The manual acceptance steps in the Task 9 plan are still required before 1.1 is declared complete.

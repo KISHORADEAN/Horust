@@ -252,7 +252,7 @@ Rust types (`src/library.rs`):
 - Existing methods keep their names and semantics: `import`, `import_collection`, `rescan`
   (local scanning and merge rules unchanged, now SQL), `update_progress`, `set_read`,
   `set_bookmark`, `set_favorite`, `remove`. Behaviour tightened for remote chapters:
-  - `update_progress` rejects chapters with unknown page count (`Bab belum tersedia secara lokal`).
+  - `update_progress` rejects chapters with unknown page count (`Chapter is not available locally`).
   - `set_read(false)` still resets progress and `last_read` to none/0, including imported history
     the user chose to reset.
 - Category operations: `set_category(series_id, name)` keeps the MCP meaning (replace all
@@ -272,8 +272,8 @@ thread (`launch`) from the UI.
 1. **Read and frame.** Open the file read-only; gzip by magic bytes; reject JSON-looking files with
    a clear message; otherwise treat as raw protobuf. Walk top-level fields. Apply limits: 512 MiB
    decompressed, 64 MiB per record, 100 000 manga, 1 000 000 chapters total. Exceeding any is an
-   error, not a truncation. An empty file or a file with no manga is an error ("Cadangan tidak
-   berisi pustaka"). Fields whose Kotlin default is non-zero (notably `favorite = true`) are
+   error, not a truncation. An empty file or a file with no manga is an error ("Backup contains no
+   library"). Fields whose Kotlin default is non-zero (notably `favorite = true`) are
    decoded as `Option` and defaulted on the Kotlin side.
 2. **Stream and apply.** Decode every field-1 record as `BackupManga` (subset listed above) and
    apply it in the transaction immediately (step 3); nothing is collected across records beyond
@@ -328,12 +328,12 @@ thread (`launch`) from the UI.
    - The job that runs an import is marked as an import. The mark is set when the job is launched
      and cleared only when its result (success, error, or worker gone) has been processed, so it
      covers queue time as well as execution. `AppState.is_importing()` is that mark.
-   - While `is_importing()`: every path that opens a chapter is refused (shelf "Lanjut baca" and
-     the resume banner, detail "Lanjut baca" / "Mulai baca" / chapter rows, History rows, Updates
+   - While `is_importing()`: every path that opens a chapter is refused (shelf "Continue reading" and
+     the resume banner, detail "Continue reading" / "Start reading" / chapter rows, History rows, Updates
      rows, and `open_chapter` itself as the single guard) and shows
-     `Impor sedang berjalan. Baca setelah selesai.` The buttons are drawn disabled.
+     `Import in progress. Read after it finishes.` The buttons are drawn disabled.
    - While `is_importing()`: every other library-mutating control is also disabled (detail
-     read/bookmark/favorite toggles, category toggles and "Tambah kategori", remove, and the
+     read/bookmark/favorite toggles, category toggles and "Add category", remove, and the
      import/rescan/update actions), so the app originates no library write at all during an
      import. The reader covers the whole window, so these are already unreachable while reading;
      the guards do not rely on which button started the import. `AppState` checks `is_importing()`
@@ -356,12 +356,12 @@ thread (`launch`) from the UI.
 ### Post-import report
 
 Import is not silent. `Store::import_backup` returns a `BackupReport` with exact counts and
-grouped rejections; the app keeps it in `AppState` and renders a dismissible "Laporan impor"
+grouped rejections; the app keeps it in `AppState` and renders a dismissible "Import report"
 panel at the top of Settings (not only the 8-second notice), so the user can read it.
 
 - **Per entity, imported / merged / failed:**
 
-  | Entity | Imported (baru) | Merged (digabung) | Failed (dilewati) |
+  | Entity | Imported (New) | Merged | Failed (Skipped) |
   | --- | --- | --- | --- |
   | Series | inserted | matched by `(source, url)` | see reasons |
   | Chapters | inserted | matched by `(series, url)`; duplicate urls collapsed inside one file also count here | see reasons |
@@ -371,18 +371,18 @@ panel at the top of Settings (not only the 8-second notice), so the user can rea
 
 - **Failures are data-level rejections, not crashes.** Each is `{entity, reason, count, examples}`
   where `entity` is one of series/chapter/category/category assignment/tracker/history, `reason`
-  is a fixed Indonesian message, `count` is exact, and `examples` holds up to 3 short
+  is a fixed English message, `count` is exact, and `examples` holds up to 3 short
   identifiers (title or chapter name/url). Reasons: series without url or source when it has no
-  local path; chapters/history/tracks belonging to a skipped series (`seri dilewati`); chapter
-  with empty url; history chapter not found (`bab tidak ditemukan`); category name empty; category
-  ref that matches no category in the backup (`kategori tidak ditemukan`); track without sync id.
-  Identical reasons are grouped; at most 50 groups, the rest summed under "lainnya". Timestamps
+  local path; chapters/history/tracks belonging to a skipped series (`series skipped`); chapter
+  with empty url; history chapter not found (`chapter not found`); category name empty; category
+  ref that matches no category in the backup (`category not found`); track without sync id.
+  Identical reasons are grouped; at most 50 groups, the rest summed under "Other". Timestamps
   that are zero/negative/out of range are treated as absent, not failed. A malformed or truncated
   file, limit overflow, or I/O error is fatal: the import rolls back and the app shows the error
   instead of a partial report.
 - **Sources and extensions.** After commit, the report lists every source used by remote series
   in the library, counted per source id: source id (decimal), source name from the backup/Suwayomi
-  (fallback `Sumber <id>`), and series count. Extension status is filled by the import worker:
+  (fallback `Source <id>`), and series count. Extension status is filled by the import worker:
   - If a Suwayomi client is connected in the app, query its GraphQL API (`POST /api/graphql`,
     derived from the existing REST base by replacing its `/api/v1/` suffix, with the same Basic
     auth) with
@@ -392,13 +392,13 @@ panel at the top of Settings (not only the 8-second notice), so the user can rea
     `graphql/GraphQL.kt`); the REST `source/list` has no package field, so GraphQL is required.
     One query per numeric source id. `isInstalled = true` means the source has an installed
     extension and is not listed. `isInstalled = false` or a successful response with `source` or
-    `extension` null (unknown id) lists it under "tidak ditemukan ekstensi terpasang" with the
+    `extension` null (unknown id) lists it under "no installed extension found" with the
     known name/package when present. Non-numeric ids are listed the same way without a query.
   - If no Suwayomi client is connected, no request is made and all sources are listed as
-    `belum diperiksa` with a hint to connect Suwayomi. If the GraphQL field is missing on an
+    `not checked` with a hint to connect Suwayomi. If the GraphQL field is missing on an
     older Suwayomi (GraphQL error), or a transport, HTTP or auth error occurs (a failed
     `extension/list` check and GraphQL POST share the client), the current and all remaining
-    sources are marked `belum diperiksa` with the reason; it never turns a failed check into
+    sources are marked `not checked` with the reason; it never turns a failed check into
     "no extension installed".
   - The check is advisory and never changes the import; `Store` stays network-free. The helper
     lives with the Suwayomi client (`extension_status`/`source_extension`) so it can be
@@ -454,26 +454,26 @@ On `Store::open(home)`:
   stores the snapshot's revision. The one UI test that corrupts `library.json` to force a failed
   save is rewritten to force a real SQLite write failure (e.g. hold the write lock with a second
   connection while a short busy timeout expires) and keeps its retry assertions.
-- **Import UI:** a "Impor cadangan Mihon" button in Settings (file filter `tachibk`, `gz`,
+- **Import UI:** an "Import Mihon backup" button in Settings (file filter `tachibk`, `gz`,
   `proto`) launches the import on the worker thread marked as an import (blocks the reader, see
-  above). On completion the dismissible "Laporan impor" panel appears in Settings with the
+  above). On completion the dismissible "Import report" panel appears in Settings with the
   imported/merged/failed counts, failure groups with reasons and examples, and the per-source
   extension list; the notice area still gets a one-line summary such as
-  `Cadangan diimpor: 128 seri, 4.210 bab. 3 catatan dilewati.` Errors (fatal import failures)
+  `Backup imported: 128 series, 4,210 chapters. 3 records skipped.` Errors (fatal import failures)
   appear in the notice area and no panel replaces the previous one.
 - **Reader blocking:** `AppState` marks import jobs; `open_chapter` and its callers check
-  `is_importing()` and show `Impor sedang berjalan. Baca setelah selesai.` while it is true.
+  `is_importing()` and show `Import in progress. Read after it finishes.` while it is true.
   The import action is disabled while the reader is open. Covered by a UI state test.
 - **Shelf and detail:** categories become membership. The shelf dropdown filters by one selected
   category as now. Detail shows every category as a selectable toggle (assigned ones selected),
-  plus a "Tambah kategori" text field that creates the category if the name is new and assigns
+  plus an "Add category" text field that creates the category if the name is new and assigns
   it. `add_category(series_id, name)` is therefore reachable from the UI; `remove_category`
   backs the toggles. No rename/delete category UI in this phase.
 - **Remote chapters:** shown in the series detail, in Updates, and in History (History keeps
   listing every chapter with `last_read > 0`, imported remote entries included) like any
-  chapter, with the label "Belum diunduh". They cannot be opened; clicking shows the notice
-  `Bab ini belum memiliki berkas lokal.` Their "Selesai" and "Penanda" buttons still work.
-  "Lanjut baca", the resume banner, and the reader's previous/next chapter navigation consider
+  chapter, with the label "Not downloaded". They cannot be opened; clicking shows the notice
+  `This chapter has no local file yet.` Their "Done" and "Bookmark" buttons still work.
+  "Continue reading", the resume banner, and the reader's previous/next chapter navigation consider
   only chapters with local files; a History row for a remote chapter stays visible and only its
   click is refused. Badges and counts include remote chapters, because that is the library
   state. A remote-only series shows the placeholder cover.
@@ -486,7 +486,7 @@ On `Store::open(home)`:
     as before for single-category use).
   - `update_progress` on a remote chapter returns the existing generic tool error; the docs state
     that remote chapters accept only `set_read`/`set_bookmark`.
-  - Doc wording updated from "kategori" to categories where relevant.
+  - Doc wording updated from "category" to "categories" where relevant.
 
 ## Limits and safety
 
@@ -562,13 +562,13 @@ backup stays out of the repo.
    read, some unread, one bookmarked, one partially read on a page after the first, a last-read
    history entry (open the chapter, then exit), and at least one tracker link if a tracker is
    available. Export the backup (`.tachibk`) and copy it to the test machine.
-2. Start Horust on a fresh `HORUST_HOME`, import the file from Settings. Confirm the "Laporan
-   impor" panel appears with imported counts, zero unexpected failures, merged 0, and the sources
-   with no installed extension marked `belum diperiksa` or `tidak ditemukan ekstensi terpasang`
+2. Start Horust on a fresh `HORUST_HOME`, import the file from Settings. Confirm the "Import
+   report" panel appears with imported counts, zero unexpected failures, merged 0, and the sources
+   with no installed extension marked `not checked` or `no installed extension found`
    as appropriate; if Suwayomi with installations is connected, confirm installed sources are not
    listed and missing ones are. Confirm categories, favourite flags, read flags, bookmarks,
    history rows, read durations, last pages and tracker data (inspect DB) match Mihon. Remote
-   chapters show "Belum diunduh" and refuse to open with the notice; "Lanjut baca" only opens
+   chapters show "Not downloaded" and refuse to open with the notice; "Continue reading" only opens
    local chapters.
 3. Import the same file again. Confirm the report shows 0 imported in every entity, every item
    under merged/matched, and no duplicate series, chapters, categories or tracks exist (row
@@ -581,7 +581,7 @@ backup stays out of the repo.
    written.
 6. While a large import is running (or with an import forced slow in a debug build), try to open a
    chapter or click a library control: it is refused/disabled with
-   `Impor sedang berjalan. Baca setelah selesai.`; no page-turn save failure appears; after the
+   `Import in progress. Read after it finishes.`; no page-turn save failure appears; after the
    import commits, reading and saving work.
 
 A failure in any step reopens this design or blocks 1.1 from being called done. No real backup is

@@ -12,10 +12,10 @@ impl AppState {
     }
 
     pub(super) fn show_catalog(&mut self, ui: &mut Ui) {
-        ui.heading("Katalog");
+        ui.heading("Catalog");
         note(
             ui,
-            "Hubungkan server OPDS 1.2 untuk mengunduh komik CBZ dan ZIP ke pustaka.",
+            "Connect an OPDS 1.2 server to download CBZ and ZIP comics to the library.",
         );
         ui.add_space(6.);
         let enabled = self.work.is_none();
@@ -23,17 +23,17 @@ impl AppState {
             card(ui).show(ui,|ui|{
                 ui.set_width(ui.available_width());
                 ui.add_enabled_ui(enabled,|ui|{
-                    ui.label("Alamat katalog OPDS");
+                    ui.label("OPDS catalog address");
                     if ui.add(TextEdit::singleline(&mut self.catalog.url).hint_text("https://server.example/opds/v1.2/catalog").desired_width(f32::INFINITY)).changed(){
                         self.catalog.user.clear();self.catalog.password.clear();
                     }
                     ui.horizontal(|ui|{
-                        ui.add(TextEdit::singleline(&mut self.catalog.user).desired_width(170.).hint_text("Pengguna (opsional)"));
-                        ui.add(TextEdit::singleline(&mut self.catalog.password).desired_width(170.).password(true).hint_text("Kata sandi"));
-                        if ui.add(primary("Hubungkan")).clicked(){self.request_feed(ui.ctx(),self.catalog.url.trim().to_string());}
+                        ui.add(TextEdit::singleline(&mut self.catalog.user).desired_width(170.).hint_text("Username (optional)"));
+                        ui.add(TextEdit::singleline(&mut self.catalog.password).desired_width(170.).password(true).hint_text("Password"));
+                        if ui.add(primary("Connect")).clicked(){self.request_feed(ui.ctx(),self.catalog.url.trim().to_string());}
                     });
                 });
-                note(ui,"Login memerlukan HTTPS atau localhost. Kredensial hanya disimpan selama sesi ini.");
+                note(ui,"Login requires HTTPS or localhost. Credentials are only stored for this session.");
             });
             return;
         }
@@ -41,7 +41,7 @@ impl AppState {
         ui.add_enabled_ui(enabled, |ui| {
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(self.catalog.stack.len() > 1, Button::new("‹  Kembali"))
+                    .add_enabled(self.catalog.stack.len() > 1, Button::new("‹  Back"))
                     .clicked()
                 {
                     let len = self.catalog.stack.len();
@@ -50,16 +50,16 @@ impl AppState {
                     self.catalog.entries.clear();
                     self.request_feed(ui.ctx(), url);
                 }
-                if ui.button("Putuskan").clicked() {
+                if ui.button("Disconnect").clicked() {
                     self.catalog = Catalog::default();
                 }
                 ui.add(
-                    TextEdit::singleline(&mut self.catalog.filter).hint_text("Cari di halaman ini"),
+                    TextEdit::singleline(&mut self.catalog.filter).hint_text("Search this page"),
                 );
             });
             let filter = self.catalog.filter.to_lowercase();
             if self.catalog.entries.is_empty() {
-                note(ui, "Tidak ada tautan subkatalog atau arsip yang didukung.");
+                note(ui, "No supported subcatalog links or archives.");
             }
             ScrollArea::vertical()
                 .id_salt(("feed", self.catalog.stack.last()))
@@ -75,7 +75,7 @@ impl AppState {
                             if ui
                                 .add_sized(
                                     [110., 34.],
-                                    Button::new(if entry.download { "Unduh" } else { "Buka" }),
+                                    Button::new(if entry.download { "Download" } else { "Open" }),
                                 )
                                 .clicked()
                             {
@@ -94,7 +94,7 @@ impl AppState {
                     let auth = (!user.is_empty()).then_some((user.as_str(), pw.as_str()));
                     let path = opds::download(&entry, auth, &dir)?;
                     Ok(Completed::Library(
-                        store.import(&path).context("Gagal mengimpor unduhan")?,
+                        store.import(&path).context("Failed to import download")?,
                     ))
                 });
             } else {
@@ -104,27 +104,27 @@ impl AppState {
     }
 
     pub(super) fn settings(&mut self, ui: &mut Ui) {
-        ui.heading("Pengaturan");
+        ui.heading("Settings");
         ui.add_space(8.);
         ScrollArea::vertical().show(ui,|ui|{
             self.backup_panel(ui);
             ui.add_space(8.);
             card(ui).show(ui,|ui|{
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Tampilan dan pembaca").size(18.).strong());
-                if ui.checkbox(&mut self.prefs.light,"Tema terang").changed(){theme(ui.ctx(),!self.prefs.light);self.save();}
+                ui.label(RichText::new("Display and reader").size(18.).strong());
+                if ui.checkbox(&mut self.prefs.light,"Light theme").changed(){theme(ui.ctx(),!self.prefs.light);self.save();}
                 let old=self.prefs.mode;
                 ui.horizontal(|ui|{reader::modes(ui,&mut self.prefs.mode);});
                 if old!=self.prefs.mode{self.save();}
-                if ui.checkbox(&mut self.prefs.fit_width,"Sesuaikan halaman dengan lebar jendela").changed(){self.save();}
-                note(ui,"Panah untuk berpindah halaman. Spasi untuk maju. Tab atau klik tengah halaman untuk menyembunyikan kontrol.");
-                note(ui,"B untuk penanda. F11 untuk layar penuh. Esc untuk kembali.");
+                if ui.checkbox(&mut self.prefs.fit_width,"Fit page to window width").changed(){self.save();}
+                note(ui,"Arrow keys to turn pages. Space to advance. Tab or click the middle of the page to hide controls.");
+                note(ui,"B for bookmark. F11 for fullscreen. Esc to go back.");
             });
             ui.add_space(6.);
             card(ui).show(ui,|ui|{
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Server MCP").size(18.).strong());
-                note(ui,"Klien MCP menjalankan server lokal lewat stdio. Salin konfigurasi baca saja untuk klien yang memakai mcpServers.");
+                ui.label(RichText::new("MCP Server").size(18.).strong());
+                note(ui,"MCP clients run the local server over stdio. Copy the read-only config for clients that use mcpServers.");
                 if let Ok(exe)=std::env::current_exe(){
                     let path=exe.with_file_name(format!("horust-mcp{}",std::env::consts::EXE_SUFFIX));
                     let config = serde_json::json!({
@@ -134,18 +134,18 @@ impl AppState {
                             "env": {"HORUST_HOME": self.home}
                         }}
                     });
-                    if ui.button("Salin konfigurasi MCP").clicked(){
+                    if ui.button("Copy MCP config").clicked(){
                         ui.ctx().copy_text(serde_json::to_string_pretty(&config).unwrap());
-                        self.notify("Konfigurasi disalin.");
+                        self.notify("Configuration copied.");
                     }
-                    if !path.exists(){ui.colored_label(accent(ui),"Executable horust-mcp belum tersedia di samping aplikasi.");}
+                    if !path.exists(){ui.colored_label(accent(ui),"The horust-mcp executable is not available next to the app yet.");}
                 }
-                note(ui,"Hapus --read-only dari argumen untuk mengizinkan perubahan progres, penanda, favorit, dan kategori.");
+                note(ui,"Remove --read-only from the args to allow progress, bookmark, favorite, and category changes.");
             });
             ui.add_space(8.);
-            ui.label("Lokasi data");
+            ui.label("Data location");
             ui.label(self.home.display().to_string());
-            note(ui,"Horust adalah edisi komunitas independen. Gunakan menu Ekstensi untuk memasang APK melalui Suwayomi.");
+            note(ui,"Horust is an independent community edition. Use the Extensions menu to install APKs via Suwayomi.");
         });
     }
 }

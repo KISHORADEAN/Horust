@@ -35,7 +35,10 @@ impl Progress {
         self.text.lock().unwrap().clone()
     }
     fn check(&self) -> Result<()> {
-        ensure!(!self.cancelled.load(Ordering::Relaxed), "Proses dibatalkan");
+        ensure!(
+            !self.cancelled.load(Ordering::Relaxed),
+            "Operation cancelled"
+        );
         Ok(())
     }
     fn status(&self, message: String) -> Result<()> {
@@ -114,14 +117,14 @@ fn valid_address(url: &Url) -> bool {
 }
 impl Client {
     pub fn new(address: &str, user: &str, password: &str) -> Result<Self> {
-        let url = Url::parse(address.trim()).context("Alamat Suwayomi tidak valid")?;
+        let url = Url::parse(address.trim()).context("Invalid Suwayomi address")?;
         ensure!(
             valid_address(&url),
-            "Gunakan alamat HTTPS atau HTTP lokal tanpa login atau parameter di URL"
+            "Use an HTTPS address or a local HTTP address without login or query parameters in the URL"
         );
         ensure!(
             !user.contains(':') && (!user.is_empty() || password.is_empty()),
-            "Periksa nama pengguna"
+            "Check the username"
         );
         let base = format!("{}/api/v1/", url.as_str().trim_end_matches('/'));
         let auth = (!user.is_empty())
@@ -147,9 +150,9 @@ impl Client {
     fn check(response: ureq::http::Response<ureq::Body>) -> Result<ureq::Body> {
         let code = response.status();
         if matches!(code.as_u16(), 401 | 403) {
-            bail!("Akses ditolak. Periksa login dan izin Suwayomi (HTTP {code})");
+            bail!("Access denied. Check your Suwayomi login and permissions (HTTP {code})");
         }
-        ensure!(code.is_success(), "Suwayomi mengembalikan HTTP {code}");
+        ensure!(code.is_success(), "Suwayomi returned HTTP {code}");
         Ok(response.into_body())
     }
     fn get(&self, route: &str, limit: u64) -> Result<Vec<u8>> {
@@ -157,7 +160,7 @@ impl Client {
         if let Some(token) = &self.auth {
             req = req.header("Authorization", token);
         }
-        let body = Self::check(req.call().context("Tidak dapat menghubungi Suwayomi")?)?;
+        let body = Self::check(req.call().context("Cannot reach Suwayomi")?)?;
         Ok(body.into_with_config().limit(limit).read_to_vec()?)
     }
     fn post_json(&self, route: &str, body: &serde_json::Value, limit: u64) -> Result<Vec<u8>> {
@@ -166,7 +169,7 @@ impl Client {
             let endpoint = self
                 .base
                 .strip_suffix("v1/")
-                .context("Alamat API Suwayomi tidak sesuai")?;
+                .context("Invalid Suwayomi API address")?;
             format!("{endpoint}graphql")
         } else {
             format!("{}{route}", self.base)
@@ -181,26 +184,23 @@ impl Client {
         let payload = serde_json::to_vec(body)?;
         let body = Self::check(
             req.send(payload.as_slice())
-                .context("Tidak dapat menghubungi Suwayomi")?,
+                .context("Cannot reach Suwayomi")?,
         )?;
         Ok(body.into_with_config().limit(limit).read_to_vec()?)
     }
     fn json<T: DeserializeOwned>(&self, route: &str) -> Result<T> {
         serde_json::from_slice(&self.get(route, 16 * 1024 * 1024)?)
-            .context("Respons API Suwayomi tidak sesuai")
+            .context("Invalid Suwayomi API response")
     }
     pub fn wait_ready(&self, progress: &Progress) -> Result<Vec<Source>> {
         let start = Instant::now();
         loop {
-            progress.status(format!(
-                "Memulai Suwayomi… {} dtk",
-                start.elapsed().as_secs()
-            ))?;
+            progress.status(format!("Starting Suwayomi… {}s", start.elapsed().as_secs()))?;
             match self.sources() {
                 Ok(list) => return Ok(list),
                 Err(e) if start.elapsed() > Duration::from_secs(60) => {
                     return Err(
-                        e.context("Suwayomi gagal dimulai. Periksa suwayomi-data/server.log")
+                        e.context("Suwayomi failed to start. Check suwayomi-data/server.log")
                     );
                 }
                 _ => std::thread::sleep(Duration::from_millis(300)),
@@ -217,18 +217,18 @@ impl Client {
         ensure!(
             path.extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case("apk")),
-            "Pilih ekstensi .apk"
+            "Choose an .apk file"
         );
         let file = File::open(path)?;
-        ensure!(file.metadata()?.is_file(), "Pilih berkas APK");
+        ensure!(file.metadata()?.is_file(), "Choose an APK file");
         let mut apk = Vec::new();
         file.take(LIMIT + 1).read_to_end(&mut apk)?;
-        ensure!(apk.len() as u64 <= LIMIT, "APK melebihi 64 MiB");
-        let zip = ZipArchive::new(Cursor::new(&apk)).context("APK tidak valid")?;
+        ensure!(apk.len() as u64 <= LIMIT, "APK exceeds 64 MiB");
+        let zip = ZipArchive::new(Cursor::new(&apk)).context("Invalid APK")?;
         ensure!(
             zip.index_for_name("AndroidManifest.xml").is_some()
                 && zip.index_for_name("classes.dex").is_some(),
-            "Manifest atau kode Android tidak ditemukan"
+            "Android manifest or code not found"
         );
         let hash = sha256(&apk);
         let boundary = format!("horust-{}", &hash[..32]);
@@ -246,12 +246,12 @@ impl Client {
             req = req.header("Authorization", token);
         }
         Self::check(req.send(body.as_slice())?)
-            .context("Pemasangan gagal. Periksa versi ekstensi dan log server")?;
+            .context("Installation failed. Check the extension version and server log")?;
         Ok(())
     }
     pub fn search(&self, source: &str, term: &str, page: u32) -> Result<Results> {
-        let id = source.parse::<i64>().context("ID sumber tidak valid")?;
-        ensure!(page > 0, "Halaman harus dimulai dari 1");
+        let id = source.parse::<i64>().context("Invalid source ID")?;
+        ensure!(page > 0, "Page must start at 1");
         if term.trim().is_empty() {
             self.json(&format!("source/{id}/popular/{page}"))
         } else {
@@ -278,7 +278,7 @@ impl Client {
         });
         let bytes = self.post_json("graphql", &payload, 1024 * 1024)?;
         let reply: serde_json::Value =
-            serde_json::from_slice(&bytes).context("Respons API Suwayomi tidak sesuai")?;
+            serde_json::from_slice(&bytes).context("Invalid Suwayomi API response")?;
         if let Some(errors) = reply.get("errors").and_then(|value| value.as_array())
             && !errors.is_empty()
         {
@@ -286,27 +286,27 @@ impl Client {
                 .first()
                 .and_then(|error| error.get("message"))
                 .and_then(|message| message.as_str())
-                .unwrap_or("kesalahan GraphQL");
-            bail!("GraphQL Suwayomi: {message}");
+                .unwrap_or("GraphQL error");
+            bail!("Suwayomi GraphQL: {message}");
         }
         let data = reply
             .get("data")
             .and_then(|value| value.as_object())
-            .context("Respons API Suwayomi tidak sesuai")?;
+            .context("Invalid Suwayomi API response")?;
         let Some(source) = data.get("source") else {
-            bail!("Respons API Suwayomi tidak sesuai");
+            bail!("Invalid Suwayomi API response");
         };
         if source.is_null() {
             return Ok(None);
         }
         let Some(extension) = source.get("extension") else {
-            bail!("Respons API Suwayomi tidak sesuai");
+            bail!("Invalid Suwayomi API response");
         };
         if extension.is_null() {
             return Ok(None);
         }
-        let extension: GraphqlExtension = serde_json::from_value(extension.clone())
-            .context("Respons API Suwayomi tidak sesuai")?;
+        let extension: GraphqlExtension =
+            serde_json::from_value(extension.clone()).context("Invalid Suwayomi API response")?;
         Ok(Some(SourceExtension {
             name: extension.name,
             package: extension.pkg_name,
@@ -335,7 +335,7 @@ struct GraphqlExtension {
 pub fn check_extensions(client: Option<&Client>, sources: &mut [SourceReport]) {
     let Some(client) = client else {
         for source in sources {
-            source.extension = ExtensionStatus::Unchecked("Suwayomi belum terhubung".into());
+            source.extension = ExtensionStatus::Unchecked("Suwayomi is not connected".into());
         }
         return;
     };
@@ -385,7 +385,7 @@ impl Client {
         ensure!(
             package.split('.').all(|part| !part.is_empty()
                 && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')),
-            "Nama paket tidak valid"
+            "Invalid package name"
         );
         self.get(&format!("extension/uninstall/{package}"), 1024 * 1024)?;
         Ok(())

@@ -32,13 +32,13 @@ enum Tab {
     Settings,
 }
 const TABS: [(Tab, &str, Icon); 7] = [
-    (Tab::Shelf, "Pustaka", Icon::Books),
-    (Tab::Favorite, "Favorit", Icon::Heart),
-    (Tab::History, "Riwayat", Icon::Clock),
-    (Tab::Updates, "Pembaruan", Icon::New),
-    (Tab::Catalog, "Katalog", Icon::Globe),
-    (Tab::Extensions, "Ekstensi", Icon::Stack),
-    (Tab::Settings, "Pengaturan", Icon::Settings),
+    (Tab::Shelf, "Library", Icon::Books),
+    (Tab::Favorite, "Favorites", Icon::Heart),
+    (Tab::History, "History", Icon::Clock),
+    (Tab::Updates, "Updates", Icon::New),
+    (Tab::Catalog, "Catalog", Icon::Globe),
+    (Tab::Extensions, "Extensions", Icon::Stack),
+    (Tab::Settings, "Settings", Icon::Settings),
 ];
 
 #[derive(Default, Serialize, Deserialize)]
@@ -189,7 +189,7 @@ impl AppState {
     fn save(&mut self) {
         let file = self.home.join("settings.json");
         if let Err(e) = fs::write(file, serde_json::to_vec_pretty(&self.prefs).unwrap()) {
-            self.notify(format!("Pengaturan gagal disimpan. {e}"));
+            self.notify(format!("Failed to save settings. {e}"));
         }
     }
     fn is_importing(&self) -> bool {
@@ -204,7 +204,7 @@ impl AppState {
         job: impl FnOnce(Store) -> Result<Completed> + Send + 'static,
     ) -> bool {
         if self.work.is_some() {
-            self.notify("Tunggu proses sebelumnya selesai.");
+            self.notify("Wait for the previous process to finish.");
             return false;
         }
         let (tx, rx) = mpsc::channel();
@@ -224,7 +224,7 @@ impl AppState {
         job: impl FnOnce(Store) -> Result<Completed> + Send + 'static,
     ) -> bool {
         if self.reader.is_some() {
-            self.notify("Tutup pembaca sebelum mengimpor cadangan.");
+            self.notify("Close the reader before importing a backup.");
             return false;
         }
         if !self.launch(ctx, job) {
@@ -247,7 +247,7 @@ impl AppState {
             self.last_check = Instant::now();
             if self.work.is_none() && self.extensions.local.as_mut().is_some_and(|s| s.stopped()) {
                 self.extensions = extensions::State::default();
-                self.notify("Suwayomi berhenti. Periksa suwayomi-data/server.log.");
+                self.notify("Suwayomi stopped. Check suwayomi-data/server.log.");
             }
             if let Ok(revision) = self.store.revision()
                 && revision != self.revision
@@ -261,7 +261,7 @@ impl AppState {
                 Ok(r) => r,
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    Err(anyhow::anyhow!("Pekerjaan latar berhenti."))
+                    Err(anyhow::anyhow!("Background job stopped."))
                 }
             };
             self.work = None;
@@ -277,11 +277,11 @@ impl AppState {
                 Ok(Completed::Backup(report)) => {
                     self.refresh();
                     let mut msg = format!(
-                        "Cadangan diimpor: {} seri, {} bab.",
+                        "Backup imported: {} series, {} chapters.",
                         report.series.imported, report.chapters.imported
                     );
                     if report.failed_total() > 0 {
-                        msg += &format!(" {} catatan dilewati.", report.failed_total());
+                        msg += &format!(" {} records skipped.", report.failed_total());
                     }
                     self.report = Some(report);
                     self.notify(msg);
@@ -294,9 +294,9 @@ impl AppState {
                 Ok(Completed::Library(r)) => {
                     self.refresh();
                     self.images = Cache::new(ctx);
-                    let mut msg = format!("{} bab baru ditambahkan.", r.added);
+                    let mut msg = format!("{} new chapters added.", r.added);
                     if let Some(w) = r.warnings.first() {
-                        msg += &format!("  {} peringatan. {w}", r.warnings.len());
+                        msg += &format!("  {} warnings. {w}", r.warnings.len());
                     }
                     self.notify(msg);
                 }
@@ -332,7 +332,7 @@ impl AppState {
         let dialog = rfd::FileDialog::new();
         let paths = if which == 0 {
             dialog
-                .add_filter("Komik", &["cbz", "zip"])
+                .add_filter("Comics", &["cbz", "zip"])
                 .pick_files()
                 .unwrap_or_default()
         } else {
@@ -404,15 +404,15 @@ impl AppState {
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     note(
                         ui,
-                        format!("  Edisi desktop   v{}", env!("CARGO_PKG_VERSION")),
+                        format!("  Desktop edition   v{}", env!("CARGO_PKG_VERSION")),
                     );
                     ui.separator();
                     if ui
                         .add_enabled(
                             self.work.is_none(),
-                            Button::new("Pindai ulang").min_size(vec2(164., 35.)),
+                            Button::new("Rescan").min_size(vec2(164., 35.)),
                         )
-                        .on_hover_text("Cari bab baru pada seri yang sudah diimpor")
+                        .on_hover_text("Find new chapters in imported series")
                         .clicked()
                     {
                         self.launch(ctx, |store| Ok(Completed::Library(store.rescan()?)));
@@ -442,7 +442,7 @@ impl AppState {
                         self.go(Tab::Extensions);
                         self.extensions.select_apk(paths[0].clone());
                     } else {
-                        self.notify("Seret satu APK setelah proses lain selesai.");
+                        self.notify("Drop one APK after the other process finishes.");
                     }
                 } else {
                     self.import(ctx, paths, false);
@@ -486,20 +486,20 @@ impl AppState {
                                     let text = progress.message();
                                     if !text.is_empty() {
                                         ui.label(text);
-                                        if ui.small_button("Batalkan").clicked() {
+                                        if ui.small_button("Cancel").clicked() {
                                             progress.cancel();
                                         }
                                     } else {
-                                        ui.label("Menghubungi Suwayomi…");
+                                        ui.label("Connecting to Suwayomi…");
                                     }
                                 } else {
-                                    ui.label("Sedang memproses…");
+                                    ui.label("Processing…");
                                 }
                             }
                             if let Some((message, when)) = &self.message {
                                 ui.add_sized([430., 24.], Label::new(message).truncate())
                                     .on_hover_text(message);
-                                if ui.small_button("Tutup").clicked()
+                                if ui.small_button("Close").clicked()
                                     || when.elapsed().as_secs() > 8
                                 {
                                     self.message = None;

@@ -127,7 +127,7 @@ fn read_only_hides_and_rejects_writes_and_validates_input() {
 #[test]
 fn library_edits_persist_across_processes_without_exposing_paths() -> anyhow::Result<()> {
     let temp = tempfile::tempdir()?;
-    let path = temp.path().join("Langit").join("Bab 1");
+    let path = temp.path().join("Sky").join("Chapter 1");
     std::fs::create_dir_all(&path)?;
     for n in 1..=2 {
         image::GrayImage::new(2, 2).save(path.join(format!("{n}.png")))?;
@@ -142,12 +142,12 @@ fn library_edits_persist_across_processes_without_exposing_paths() -> anyhow::Re
         false,
         "2025-11-25",
         &[
-            call(1, "list_library", json!({"query":"ANG"})),
+            call(1, "list_library", json!({"query":"SKY"})),
             call(2, "set_favorite", json!({"series_id":s,"favorite":true})),
             call(
                 3,
                 "set_category",
-                json!({"series_id":s,"category":"Favorit"}),
+                json!({"series_id":s,"category":"Favorite"}),
             ),
             call(4, "set_bookmark", json!({"chapter_id":c,"bookmark":true})),
             call(5, "set_read", json!({"chapter_id":c,"read":true})),
@@ -178,7 +178,7 @@ fn library_edits_persist_across_processes_without_exposing_paths() -> anyhow::Re
     let snapshot = store.snapshot()?;
     let updated = &snapshot.series[0];
     assert!(updated.favorite && updated.chapters[0].bookmark && updated.chapters[0].read);
-    assert_eq!(snapshot.category_names(updated), vec!["Favorit"]);
+    assert_eq!(snapshot.category_names(updated), vec!["Favorite"]);
     assert_eq!(updated.chapters[0].page, 1);
     Ok(())
 }
@@ -201,8 +201,8 @@ fn missing_records_report_tool_errors() {
 }
 
 fn book(dir: &Path) -> std::path::PathBuf {
-    let root = dir.join("Langit");
-    let chapter = root.join("Bab 1");
+    let root = dir.join("Sky");
+    let chapter = root.join("Chapter 1");
     std::fs::create_dir_all(&chapter).unwrap();
     for n in 1..=2 {
         image::GrayImage::new(2, 2)
@@ -215,20 +215,20 @@ fn book(dir: &Path) -> std::path::PathBuf {
 fn remote_backup() -> Vec<u8> {
     use common::*;
     let categories = vec![
-        field_bytes(2, &category("Fiksi", 1, 10, 0)),
-        field_bytes(2, &category("Aksi", 2, 11, 0)),
+        field_bytes(2, &category("Fiction", 1, 10, 0)),
+        field_bytes(2, &category("Action", 2, 11, 0)),
     ];
-    let source = vec![field_bytes(101, &source("KomikIndo", 123))];
+    let source = vec![field_bytes(101, &source("ComicIndo", 123))];
     let manga = field_bytes(
         1,
         &manga(&[
             field_int(1, 123),
             field_bytes(2, b"/manga/r"),
-            field_bytes(3, b"Komik Jauh"),
+            field_bytes(3, b"Far Comic"),
             field_bytes(4, b"Art"),
             field_int(17, 1),
             field_int(17, 2),
-            field_bytes(16, &chapter("/r/1", "Bab Jauh", false, false, 0, 1000)),
+            field_bytes(16, &chapter("/r/1", "Far Chapter", false, false, 0, 1000)),
             field_bytes(104, &history("/r/1", 600, 30)),
         ]),
     );
@@ -248,15 +248,11 @@ fn remote_chapters_and_categories_are_reported() -> anyhow::Result<()> {
     std::fs::write(&file, remote_backup())?;
     store.import_backup(&file)?;
     let snapshot = store.snapshot()?;
-    let local = snapshot
-        .series
-        .iter()
-        .find(|s| s.title == "Langit")
-        .unwrap();
+    let local = snapshot.series.iter().find(|s| s.title == "Sky").unwrap();
     let remote = snapshot
         .series
         .iter()
-        .find(|s| s.title == "Komik Jauh")
+        .find(|s| s.title == "Far Comic")
         .unwrap();
     let remote_chapter = remote.chapters[0].id;
     let local_series = local.id;
@@ -268,7 +264,7 @@ fn remote_chapters_and_categories_are_reported() -> anyhow::Result<()> {
         "2025-11-25",
         &[
             call(1, "get_series", json!({"series_id":remote.id})),
-            call(2, "list_library", json!({"query":"aks"})),
+            call(2, "list_library", json!({"query":"ACT"})),
             call(3, "history", json!({})),
             call(
                 4,
@@ -290,17 +286,17 @@ fn remote_chapters_and_categories_are_reported() -> anyhow::Result<()> {
         ],
     );
     let detail = &r[1]["result"]["structuredContent"];
-    assert_eq!(detail["categories"], json!(["Fiksi", "Aksi"]));
-    assert_eq!(detail["category"], "Fiksi");
+    assert_eq!(detail["categories"], json!(["Fiction", "Action"]));
+    assert_eq!(detail["category"], "Fiction");
     assert_eq!(detail["chapters"][0]["available"], false);
     assert_eq!(detail["chapters"][0]["pages"], 0);
     assert_eq!(r[2]["result"]["structuredContent"]["total"], 1);
     assert_eq!(
         r[2]["result"]["structuredContent"]["series"][0]["categories"],
-        json!(["Fiksi", "Aksi"])
+        json!(["Fiction", "Action"])
     );
     let history = &r[3]["result"]["structuredContent"]["chapters"][0];
-    assert_eq!(history["name"], "Bab Jauh");
+    assert_eq!(history["name"], "Far Chapter");
     assert_eq!(history["available"], false);
     assert_eq!(r[4]["result"]["isError"], true);
     assert_eq!(
@@ -336,14 +332,14 @@ fn mcp_migrates_legacy_home_and_never_touches_json() -> anyhow::Result<()> {
     let legacy = json!({
         "series": [{
             "id": 5,
-            "title": "Lama",
-            "author": "Penulis",
+            "title": "Old",
+            "author": "Author",
             "description": "",
             "favorite": false,
-            "category": "Fiksi",
+            "category": "Fiction",
             "chapters": [{
                 "id": 9,
-                "name": "Bab Lama",
+                "name": "Old Chapter",
                 "pages": 5,
                 "page": 0,
                 "read": false,
@@ -393,14 +389,18 @@ fn mcp_migrates_legacy_home_and_never_touches_json() -> anyhow::Result<()> {
         "2025-11-25",
         &[
             call(1, "set_bookmark", json!({"chapter_id":9,"bookmark":true})),
-            call(2, "set_category", json!({"series_id":5,"category":"Aksi"})),
+            call(
+                2,
+                "set_category",
+                json!({"series_id":5,"category":"Action"}),
+            ),
         ],
     );
     assert_eq!(r[1]["result"]["isError"], false);
     assert_eq!(r[2]["result"]["isError"], false);
     let snapshot = store.snapshot()?;
     assert!(snapshot.series[0].chapters[0].bookmark);
-    assert_eq!(snapshot.category_names(&snapshot.series[0]), vec!["Aksi"]);
+    assert_eq!(snapshot.category_names(&snapshot.series[0]), vec!["Action"]);
     assert_eq!(std::fs::read(&backups[0])?, original);
     assert_eq!(std::fs::read(&json_path)?, original);
     assert_eq!(std::fs::metadata(&json_path)?.modified()?, mtime);

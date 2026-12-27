@@ -118,23 +118,23 @@ struct LegacyChapter {
 }
 
 pub(super) fn to_sql(id: u64) -> Result<i64> {
-    i64::try_from(id).context("ID habis")
+    i64::try_from(id).context("ID limit reached")
 }
 
 pub(super) fn from_sql(value: i64) -> Result<u64> {
-    u64::try_from(value).context("ID pustaka rusak")
+    u64::try_from(value).context("Corrupt library ID")
 }
 
 fn meta(conn: &Connection, key: &str) -> Result<i64> {
     conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
         row.get(0)
     })
-    .with_context(|| format!("Metadata {key} tidak ditemukan"))
+    .with_context(|| format!("Metadata {key} not found"))
 }
 
 fn next_counter(tx: &Transaction<'_>, key: &str) -> Result<u64> {
-    let next = meta(tx, key)?.checked_add(1).context("ID habis")?;
-    let id = u64::try_from(next).context("ID habis")?;
+    let next = meta(tx, key)?.checked_add(1).context("ID limit reached")?;
+    let id = u64::try_from(next).context("ID limit reached")?;
     tx.execute(
         "UPDATE meta SET value = ?1 WHERE key = ?2",
         params![next, key],
@@ -164,7 +164,7 @@ fn open_existing(path: &Path) -> Result<()> {
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         ensure!(
             version == SCHEMA_VERSION,
-            "Versi basis data pustaka {version} tidak didukung (didukung {SCHEMA_VERSION})"
+            "Library database version {version} is not supported (supported: {SCHEMA_VERSION})"
         );
     }
     let conn = Connection::open_with_flags(path, flags)?;
@@ -216,7 +216,7 @@ fn backup_legacy(home: &Path, bytes: &[u8]) -> Result<()> {
         let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                suffix = suffix.checked_add(1).context("Nama cadangan habis")?;
+                suffix = suffix.checked_add(1).context("Out of backup names")?;
                 continue;
             }
             Err(e) => return Err(e.into()),
@@ -226,16 +226,16 @@ fn backup_legacy(home: &Path, bytes: &[u8]) -> Result<()> {
         drop(file);
         ensure!(
             fs::read(&path)? == bytes,
-            "Cadangan library.json gagal diverifikasi"
+            "library.json backup failed verification"
         );
         return Ok(());
     }
 }
 
 fn migrate(home: &Path, legacy_path: &Path, db_path: &Path) -> Result<()> {
-    let bytes = fs::read(legacy_path)
-        .with_context(|| format!("Tidak dapat membaca {}", legacy_path.display()))?;
-    let legacy: LegacyLibrary = serde_json::from_slice(&bytes).context("Data pustaka rusak")?;
+    let bytes =
+        fs::read(legacy_path).with_context(|| format!("Cannot read {}", legacy_path.display()))?;
+    let legacy: LegacyLibrary = serde_json::from_slice(&bytes).context("Corrupt library data")?;
     backup_legacy(home, &bytes)?;
     let temp = temp_path(home);
     let result = (|| -> Result<()> {
@@ -262,7 +262,7 @@ fn migrate(home: &Path, legacy_path: &Path, db_path: &Path) -> Result<()> {
             let mut chapter_count = 0usize;
             for s in &legacy.series {
                 let id = to_sql(s.id)?;
-                let path = s.path.to_str().context("Nama berkas tidak valid")?;
+                let path = s.path.to_str().context("Invalid file name")?;
                 tx.execute(
                     "INSERT INTO series (id, title, author, description, favorite, path) \
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -283,13 +283,13 @@ fn migrate(home: &Path, legacy_path: &Path, db_path: &Path) -> Result<()> {
                 }
                 for c in &s.chapters {
                     let cid = to_sql(c.id)?;
-                    let pages = i64::try_from(c.pages).context("Data halaman rusak")?;
+                    let pages = i64::try_from(c.pages).context("Corrupt page data")?;
                     let page_index = if c.page > 0 {
-                        Some(i64::try_from(c.page - 1).context("Data halaman rusak")?)
+                        Some(i64::try_from(c.page - 1).context("Corrupt page data")?)
                     } else {
                         None
                     };
-                    let chapter_path = c.path.to_str().context("Nama berkas tidak valid")?;
+                    let chapter_path = c.path.to_str().context("Invalid file name")?;
                     tx.execute(
                         "INSERT INTO chapters (id, series_id, url, name, path, pages, page_index, \
                          read, bookmark, last_read, added, read_duration) \
@@ -328,17 +328,20 @@ fn migrate(home: &Path, legacy_path: &Path, db_path: &Path) -> Result<()> {
             };
             ensure!(
                 count("series")? as usize == legacy.series.len(),
-                "Verifikasi migrasi gagal"
+                "Migration verification failed"
             );
             ensure!(
                 count("chapters")? as usize == chapter_count,
-                "Verifikasi migrasi gagal"
+                "Migration verification failed"
             );
             ensure!(
                 count("categories")? as usize == categories.len(),
-                "Verifikasi migrasi gagal"
+                "Migration verification failed"
             );
-            ensure!(meta(&tx, "last_id")? == last_id, "Verifikasi migrasi gagal");
+            ensure!(
+                meta(&tx, "last_id")? == last_id,
+                "Migration verification failed"
+            );
             tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
             tx.commit()?;
         }
@@ -393,7 +396,7 @@ pub(super) fn write<T>(home: &Path, f: impl FnOnce(&Transaction<'_>) -> Result<T
         "UPDATE meta SET value = value + 1 WHERE key = 'revision'",
         [],
     )?;
-    ensure!(changed == 1, "Metadata revisi tidak ditemukan");
+    ensure!(changed == 1, "Revision metadata not found");
     tx.commit()?;
     Ok(value)
 }
@@ -461,7 +464,7 @@ pub(super) fn snapshot(home: &Path) -> Result<Library> {
                 Some(n) => u32::try_from(n)
                     .ok()
                     .filter(|p| *p >= 1)
-                    .context("Data halaman rusak")?,
+                    .context("Corrupt page data")?,
             };
             let page_index_raw: Option<i64> = row.get(6)?;
             let page = match page_index_raw {
@@ -469,7 +472,7 @@ pub(super) fn snapshot(home: &Path) -> Result<Library> {
                 Some(i) => usize::try_from(i)
                     .ok()
                     .and_then(|i| i.checked_add(1))
-                    .context("Data halaman rusak")?,
+                    .context("Corrupt page data")?,
             };
             chapters.entry(series_id).or_default().push(Chapter {
                 id,
@@ -552,7 +555,7 @@ fn ensure_series(tx: &Transaction<'_>, id: i64) -> Result<()> {
             row.get(0)
         })
         .optional()?;
-    ensure!(found.is_some(), "Seri tidak ditemukan");
+    ensure!(found.is_some(), "Series not found");
     Ok(())
 }
 
@@ -569,7 +572,7 @@ pub(super) fn merge_scanned(
         .path
         .as_ref()
         .and_then(|p| p.to_str())
-        .context("Nama berkas tidak valid")?
+        .context("Invalid file name")?
         .to_owned();
     if let Some(id) = only_id {
         let current: Option<Option<String>> = tx
@@ -630,7 +633,7 @@ pub(super) fn merge_scanned(
             .path
             .as_ref()
             .and_then(|p| p.to_str())
-            .context("Nama berkas tidak valid")?
+            .context("Invalid file name")?
             .to_owned();
         let pages = i64::from(ch.pages);
         match previous.remove(&ch_path) {
@@ -660,7 +663,9 @@ pub(super) fn merge_scanned(
     let mut missing: Vec<_> = previous.into_keys().collect();
     missing.sort();
     for path in missing {
-        report.warnings.push(format!("Bab tidak tersedia: {path}"));
+        report
+            .warnings
+            .push(format!("Chapter not available: {path}"));
     }
     Ok(())
 }
@@ -716,7 +721,7 @@ pub(super) fn merge_existing_chapter(
         )
         .optional()?;
     let (name, path, pages, page_index, read, bookmark, last_read, read_duration) =
-        row.context("Bab tidak ditemukan")?;
+        row.context("Chapter not found")?;
     let read = read != 0 || incoming.read;
     let bookmark = bookmark != 0 || incoming.bookmark;
     let mut page_index = match (page_index, incoming.page_index) {
@@ -772,17 +777,14 @@ pub(super) fn update_progress(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let (pages_raw, read) = row.context("Bab tidak ditemukan")?;
-    let pages = pages_raw.context("Bab belum tersedia secara lokal")?;
+    let (pages_raw, read) = row.context("Chapter not found")?;
+    let pages = pages_raw.context("Chapter is not available locally")?;
     let pages = u32::try_from(pages)
         .ok()
         .filter(|p| *p >= 1)
-        .context("Data halaman rusak")?;
-    ensure!(
-        (1..=pages as usize).contains(&page),
-        "Nomor halaman tidak valid"
-    );
-    let index = i64::try_from(page - 1).context("Nomor halaman tidak valid")?;
+        .context("Corrupt page data")?;
+    ensure!((1..=pages as usize).contains(&page), "Invalid page number");
+    let index = i64::try_from(page - 1).context("Invalid page number")?;
     let read = read != 0 || page == pages as usize;
     tx.execute(
         "UPDATE chapters SET page_index = ?1, read = ?2, last_read = ?3 WHERE id = ?4",
@@ -802,7 +804,7 @@ pub(super) fn set_read(tx: &Transaction<'_>, chapter_id: u64, read: bool) -> Res
             [cid],
         )?
     };
-    ensure!(changed > 0, "Bab tidak ditemukan");
+    ensure!(changed > 0, "Chapter not found");
     Ok(())
 }
 
@@ -811,7 +813,7 @@ pub(super) fn set_bookmark(tx: &Transaction<'_>, chapter_id: u64, bookmark: bool
         "UPDATE chapters SET bookmark = ?1 WHERE id = ?2",
         params![i64::from(bookmark), to_sql(chapter_id)?],
     )?;
-    ensure!(changed > 0, "Bab tidak ditemukan");
+    ensure!(changed > 0, "Chapter not found");
     Ok(())
 }
 
@@ -820,7 +822,7 @@ pub(super) fn set_favorite(tx: &Transaction<'_>, series_id: u64, favorite: bool)
         "UPDATE series SET favorite = ?1 WHERE id = ?2",
         params![i64::from(favorite), to_sql(series_id)?],
     )?;
-    ensure!(changed > 0, "Seri tidak ditemukan");
+    ensure!(changed > 0, "Series not found");
     Ok(())
 }
 
@@ -878,7 +880,7 @@ pub(super) fn set_category(tx: &Transaction<'_>, series_id: u64, category: &str)
 
 pub(super) fn add_category(tx: &Transaction<'_>, series_id: u64, name: &str) -> Result<u64> {
     let name = name.trim();
-    ensure!(!name.is_empty(), "Nama kategori kosong");
+    ensure!(!name.is_empty(), "Category name is empty");
     let sid = to_sql(series_id)?;
     ensure_series(tx, sid)?;
     let category_id = ensure_category(tx, name)?;
@@ -905,6 +907,6 @@ pub(super) fn remove_category(
 
 pub(super) fn remove(tx: &Transaction<'_>, series_id: u64) -> Result<()> {
     let changed = tx.execute("DELETE FROM series WHERE id = ?1", [to_sql(series_id)?])?;
-    ensure!(changed > 0, "Seri tidak ditemukan");
+    ensure!(changed > 0, "Series not found");
     Ok(())
 }

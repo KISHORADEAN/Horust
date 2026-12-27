@@ -37,7 +37,7 @@ fn asset() -> Result<(&'static str, &'static str)> {
             "windows-x64.zip",
             "a8f1c7cf45ca3666afc2e8a06c7f4a968e07cee7d668e8be7cf194273a672a15",
         ),
-        _ => bail!("Gunakan server Suwayomi terpisah pada platform ini"),
+        _ => bail!("Use a separate Suwayomi server on this platform"),
     })
 }
 fn root(home: &Path) -> PathBuf {
@@ -60,7 +60,7 @@ pub fn install(home: &Path, progress: &Progress) -> Result<()> {
         "https://github.com/Suwayomi/Suwayomi-Server/releases/download/{RELEASE}/Suwayomi-Server-{RELEASE}-{name}"
     );
     tls();
-    progress.status("Menghubungi GitHub…".into())?;
+    progress.status("Contacting GitHub…".into())?;
     let agent = ureq::Agent::config_builder()
         .https_only(true)
         .timeout_connect(Some(Duration::from_secs(15)))
@@ -70,7 +70,7 @@ pub fn install(home: &Path, progress: &Progress) -> Result<()> {
     let response = agent
         .get(&url)
         .call()
-        .context("Gagal mengunduh Suwayomi dari GitHub")?;
+        .context("Failed to download Suwayomi from GitHub")?;
     let stream = response
         .into_body()
         .into_with_config()
@@ -94,16 +94,16 @@ fn stage(home: &Path, mut stream: impl Read, progress: &Progress) -> Result<()> 
             break;
         }
         size += n as u64;
-        ensure!(size <= MAX_ARCHIVE, "Paket terlalu besar");
-        progress.status(format!("Menyiapkan Suwayomi… {} MiB", size / 1024 / 1024))?;
+        ensure!(size <= MAX_ARCHIVE, "Package is too large");
+        progress.status(format!("Preparing Suwayomi… {} MiB", size / 1024 / 1024))?;
         digest.update(&buf[..n]);
         file.write_all(&buf[..n])?;
     }
     ensure!(
         hex(digest.finish().as_ref()) == hash,
-        "SHA-256 salah. Pilih paket Suwayomi {RELEASE} untuk {name}"
+        "Wrong SHA-256. Choose the Suwayomi {RELEASE} package for {name}"
     );
-    progress.status("Mengekstrak Java dan server…".into())?;
+    progress.status("Extracting Java and server…".into())?;
     file.rewind()?;
     let dir = tempdir_in(home)?;
     if name.ends_with(".zip") {
@@ -111,7 +111,7 @@ fn stage(home: &Path, mut stream: impl Read, progress: &Progress) -> Result<()> 
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i)?;
             if entry.is_file() {
-                let path = entry.enclosed_name().context("Jalur ZIP tidak aman")?;
+                let path = entry.enclosed_name().context("Unsafe ZIP path")?;
                 copy_entry(dir.path(), &path, &mut entry, progress)?;
             }
         }
@@ -127,11 +127,11 @@ fn stage(home: &Path, mut stream: impl Read, progress: &Progress) -> Result<()> 
     }
     ensure!(
         java(dir.path()).is_file() && dir.path().join(JAR).is_file(),
-        "Paket Suwayomi tidak lengkap"
+        "Incomplete Suwayomi package"
     );
     progress.check()?;
     fs::rename(dir.path(), root(home))
-        .context("Folder Suwayomi sudah ada atau tidak dapat ditulis")?;
+        .context("Suwayomi folder already exists or is not writable")?;
     Ok(())
 }
 
@@ -139,7 +139,7 @@ fn copy_entry(dir: &Path, path: &Path, reader: &mut impl Read, progress: &Progre
     progress.check()?;
     ensure!(
         path.components().all(|c| matches!(c, Component::Normal(_))),
-        "Jalur arsip tidak valid"
+        "Invalid archive path"
     );
     let mut components = path.components();
     components.next();
@@ -148,7 +148,7 @@ fn copy_entry(dir: &Path, path: &Path, reader: &mut impl Read, progress: &Progre
         return Ok(());
     }
     let out = dir.join(relative);
-    fs::create_dir_all(out.parent().context("Lokasi tidak sesuai")?)?;
+    fs::create_dir_all(out.parent().context("Invalid location")?)?;
     let mut file = File::create_new(&out)?;
     io::copy(reader, &mut file)?;
     #[cfg(unix)]
@@ -165,7 +165,7 @@ fn password(data: &Path) -> Result<String> {
         let mut random = [0; 32];
         SystemRandom::new()
             .fill(&mut random)
-            .map_err(|_| anyhow::anyhow!("Gagal membuat sandi lokal"))?;
+            .map_err(|_| anyhow::anyhow!("Failed to generate local password"))?;
         let secret = hex(&random);
         let mut config = NamedTempFile::new_in(data)?;
         writeln!(
@@ -192,7 +192,7 @@ server.authPassword="{secret}""#
                 && value.bytes().all(|c| c.is_ascii_hexdigit()))
             .then(|| value.to_owned())
         })
-        .context("Sandi lokal tidak ditemukan di suwayomi-data/server.conf")
+        .context("Local password not found in suwayomi-data/server.conf")
 }
 
 pub struct Local {
@@ -216,7 +216,7 @@ impl Local {
             .truncate(false)
             .open(data.join("desktop.lock"))?;
         lock.try_lock()
-            .context("Server lokal sedang digunakan jendela lain")?;
+            .context("Local server is in use by another window")?;
         let secret = password(&data)?;
         let log = File::create(data.join("server.log"))?;
         let socket = TcpListener::bind("127.0.0.1:0")?;
@@ -250,9 +250,7 @@ impl Local {
             .stderr(log.try_clone()?)
             .stdout(log);
         drop(socket);
-        let child = command
-            .spawn()
-            .context("Java Suwayomi tidak dapat dijalankan")?;
+        let child = command.spawn().context("Cannot run Suwayomi Java")?;
         Ok(Self {
             client,
             child,

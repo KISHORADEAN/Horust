@@ -41,11 +41,11 @@ pub(super) fn neighbor(s: &Series, index: usize, forward: bool) -> Option<usize>
 impl AppState {
     pub(super) fn open_chapter(&mut self, s: &Series, c: &Chapter) {
         if self.is_importing() {
-            self.notify("Impor sedang berjalan. Baca setelah selesai.");
+            self.notify("Import is running. Read after it finishes.");
             return;
         }
         if c.path.is_none() {
-            self.notify("Bab ini belum memiliki berkas lokal.");
+            self.notify("This chapter has no local file yet.");
             return;
         }
         self.details(s);
@@ -94,7 +94,7 @@ impl AppState {
                 )
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        exit |= ui.button("‹  Kembali").clicked();
+                        exit |= ui.button("‹  Back").clicked();
                         ui.allocate_ui(vec2((ui.available_width() - 440.).max(140.), 36.), |ui| {
                             short(
                                 ui,
@@ -104,9 +104,9 @@ impl AppState {
                             );
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            fullscreen |= ui.button("Layar penuh").on_hover_text("F11").clicked();
+                            fullscreen |= ui.button("Fullscreen").on_hover_text("F11").clicked();
                             bookmark |= ui
-                                .selectable_label(c.bookmark, "Penanda")
+                                .selectable_label(c.bookmark, "Bookmark")
                                 .on_hover_text("B")
                                 .clicked();
                             let old = self.prefs.mode;
@@ -133,12 +133,12 @@ impl AppState {
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         if ui
-                            .add_enabled(prev.is_some(), Button::new("Bab lalu"))
+                            .add_enabled(prev.is_some(), Button::new("Previous chapter"))
                             .clicked()
                         {
                             jump = prev;
                         }
-                        if ui.button("‹").on_hover_text("Panah kiri").clicked() {
+                        if ui.button("‹").on_hover_text("Left arrow").clicked() {
                             flip = Some(false);
                         }
                         let mut n = r.page;
@@ -151,11 +151,11 @@ impl AppState {
                             r.seek(n);
                         }
                         ui.label(format!("{} / {}", r.page, pages));
-                        if ui.button("›").on_hover_text("Panah kanan").clicked() {
+                        if ui.button("›").on_hover_text("Right arrow").clicked() {
                             flip = Some(true);
                         }
                         if ui
-                            .add_enabled(next.is_some(), Button::new("Bab berikut"))
+                            .add_enabled(next.is_some(), Button::new("Next chapter"))
                             .clicked()
                         {
                             jump = next;
@@ -166,7 +166,7 @@ impl AppState {
                             }
                             if ui
                                 .button(format!("{:.0}%", r.zoom * 100.))
-                                .on_hover_text("Atur ulang zoom")
+                                .on_hover_text("Reset zoom")
                                 .clicked()
                             {
                                 r.zoom = 1.;
@@ -175,7 +175,7 @@ impl AppState {
                                 r.zoom = (r.zoom - 0.1).max(0.3);
                             }
                             if self.prefs.mode != Mode::Strip
-                                && ui.selectable_label(self.prefs.fit_width, "Lebar").clicked()
+                                && ui.selectable_label(self.prefs.fit_width, "Width").clicked()
                             {
                                 self.prefs.fit_width = !self.prefs.fit_width;
                                 self.save();
@@ -290,7 +290,7 @@ impl AppState {
                     r.saved = r.page;
                 }
                 Err(e) => {
-                    self.notify(format!("Progres gagal disimpan. {e}"));
+                    self.notify(format!("Failed to save progress. {e}"));
                     r.retry_at = now + SAVE_RETRY.as_secs_f64();
                     ctx.request_repaint_after(SAVE_RETRY);
                 }
@@ -306,9 +306,9 @@ impl AppState {
     fn page_error(&mut self, ui: &mut Ui, c: &Chapter, n: usize, err: String) {
         ui.vertical_centered(|ui| {
             ui.add_space(60.);
-            ui.colored_label(CORAL, format!("Halaman {n} gagal dibuka"));
+            ui.colored_label(CORAL, format!("Failed to open page {n}"));
             ui.colored_label(PAPER, err);
-            if ui.button("Coba lagi").clicked() {
+            if ui.button("Retry").clicked() {
                 self.images.retry(ImageKey::Page(c.id, n));
             }
         });
@@ -386,8 +386,8 @@ impl AppState {
 
 fn mode_name(mode: Mode) -> &'static str {
     match mode {
-        Mode::Rtl => "Kanan ke kiri",
-        Mode::Ltr => "Kiri ke kanan",
+        Mode::Rtl => "Right to left",
+        Mode::Ltr => "Left to right",
         Mode::Strip => "Webtoon",
     }
 }

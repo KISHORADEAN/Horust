@@ -1,9 +1,9 @@
 <div align="center">
-  <img src="assets/Horust.png" alt="Logo Horust" width="140">
+  <img src="assets/Horust.png" alt="Horust logo" width="140">
   <h1 align="center">Horust</h1>
-  <p align="center"><strong>Baca komik di desktop — lokal, offline, dan tanpa akun.</strong></p>
+  <p align="center"><strong>Read comics on your desktop — local, offline, and without an account.</strong></p>
   <p align="center">
-    Pustaka gambar/CBZ/ZIP, katalog OPDS, ekstensi Android lewat Suwayomi, dan server MCP lokal.
+    Image/CBZ/ZIP library, OPDS catalog, Android extensions via Suwayomi, and a local MCP server.
   </p>
   <p align="center">
     <img alt="Version" src="https://img.shields.io/badge/version-0.3.1-0D1117?style=flat&logo=github&logoColor=white">
@@ -14,115 +14,115 @@
   </p>
 </div>
 
-Horust adalah edisi komunitas untuk membaca komik di Windows, Linux, dan macOS. Aplikasi ini independen dari [Mihon untuk Android](https://github.com/mihonapp/mihon); desain dan tata letak file merujuk pada proyek tersebut, tanpa afiliasi. Antarmuka dan server MCP ditulis dalam Rust.
+Horust is a community edition for reading comics on Windows, Linux, and macOS. The app is independent of [Mihon for Android](https://github.com/mihonapp/mihon); its design and file layout reference that project, with no affiliation. The interface and MCP server are written in Rust.
 
-## Fitur
+## Features
 
-**Pustaka & pembaca**
-- Impor folder gambar, CBZ, atau ZIP; baca tanpa mengekstrak ke disk.
-- Impor cadangan Mihon (`.tachibk`, `.proto.gz`, atau protobuf mentah) dari **Pengaturan → Impor cadangan Mihon**.
-- Sampul dan `ComicInfo.xml` opsional, kategori, favorit, pencarian, progres bab, dan pemindaian ulang.
-- Mode kiri-ke-kanan, kanan-ke-kiri, dan webtoon; penanda bab; layar penuh.
-- JPEG, PNG, WebP, GIF, dan BMP; gambar animasi menampilkan bingkai pertama.
+**Library & reader**
+- Import image folders, CBZ, or ZIP; read without extracting to disk.
+- Import Mihon backups (`.tachibk`, `.proto.gz`, or raw protobuf) from **Settings → Import Mihon backup**.
+- Optional covers and `ComicInfo.xml`, categories, favorites, search, chapter progress, and rescanning.
+- Left-to-right, right-to-left, and webtoon modes; chapter bookmarks; fullscreen.
+- JPEG, PNG, WebP, GIF, and BMP; animated images display the first frame.
 
-**Katalog & ekstensi**
-- Katalog OPDS 1.2 untuk menjelajahi subkatalog dan mengunduh arsip ke pustaka.
-- Ekstensi Android melalui Suwayomi Server lokal: unduh, pasang, perbarui, dan lepas.
-- Repositori ekstensi pilihan pengguna, termasuk Keiyoushi, dengan konfirmasi tiap pemasangan.
-- Server Suwayomi hanya mendengarkan di `127.0.0.1` dengan kredensial acak.
+**Catalog & extensions**
+- OPDS 1.2 catalog for browsing subcatalogs and downloading archives into the library.
+- Android extensions via a local Suwayomi Server: download, install, update, and uninstall.
+- User-chosen extension repositories, including Keiyoushi, with confirmation for each installation.
+- The Suwayomi server only listens on `127.0.0.1` with random credentials.
 
-**MCP lokal**
-- Server MCP melalui stdio, tanpa port jaringan.
-- Alat baca pustaka, daftar bab, dan progres; `--read-only` untuk mode hanya-baca.
-- Konfigurasi siap tempel dari **Pengaturan → Salin konfigurasi MCP**.
+**Local MCP**
+- MCP server over stdio, with no network port.
+- Tools for reading the library, listing chapters, and progress; `--read-only` for read-only mode.
+- Ready-to-paste configuration from **Settings → Copy MCP configuration**.
 
-## Mulai pakai
+## Getting started
 
-1. **Ekstrak paket** ke satu folder: `horust.exe` (Windows), `./horust` (Linux), atau `Horust.app` (macOS). Paket macOS universal dan ditandatangani ad hoc; belum ada notarization Apple atau tanda tangan penerbit Windows.
-2. **Impor komik**: seret CBZ, ZIP, atau folder seri ke jendela. Untuk banyak seri, pilih **Impor koleksi**.
-3. **Baca**: klik sampul untuk memilih bab, menyimpan kategori, atau menambahkan favorit. Nomor di sampul menunjukkan bab belum selesai. **Pindai ulang** mencari bab baru di seri yang sudah diimpor.
-4. **Katalog**: buka **Katalog**, masukkan URL feed OPDS 1.2, jelajahi subkatalog, dan unduh arsip ke pustaka. Login Basic memerlukan HTTPS atau localhost; kredensial hanya di memori sesi.
+1. **Extract the package** into a single folder: `horust.exe` (Windows), `./horust` (Linux), or `Horust.app` (macOS). The macOS package is universal and ad-hoc signed; there is no Apple notarization or Windows publisher signature yet.
+2. **Import comics**: drag CBZ, ZIP, or series folders into the window. For multiple series, choose **Import collection**.
+3. **Read**: click a cover to select a chapter, save a category, or add a favorite. The number on the cover shows unfinished chapters. **Rescan** looks for new chapters in already-imported series.
+4. **Catalog**: open **Catalog**, enter an OPDS 1.2 feed URL, browse subcatalogs, and download archives into the library. Basic login requires HTTPS or localhost; credentials are kept in session memory only.
 
-Contoh struktur folder untuk **Impor koleksi**:
+Example folder structure for **Import collection**:
 
 ```text
-Komik/
-  Lintasan/
+Comics/
+  Path/
     ComicInfo.xml
     cover.jpg
-    Bab 1/
+    Chapter 1/
       1.jpg
       2.jpg
       10.jpg
-    Bab 2.cbz
-  Pagi/
-    Bab 1.zip
+    Chapter 2.cbz
+  Morning/
+    Chapter 1.zip
 ```
 
-Sampul dan `ComicInfo.xml` opsional. Aplikasi membaca arsip tanpa mengekstrak ke disk; file asli tetap di tempatnya. Mengeluarkan seri menghapus catatan seri dan progresnya dari pustaka. Jangan memindahkan file sumber jika ingin mempertahankan ID saat memindai ulang.
+Covers and `ComicInfo.xml` are optional. The app reads archives without extracting to disk; the original files stay where they are. Removing a series deletes the series record and its progress from the library. Do not move source files if you want to keep IDs when rescanning.
 
-Di Linux, gunakan desktop X11 atau Wayland dengan OpenGL dan layanan portal pemilih berkas. Paket Debian/Ubuntu contoh: `libgl1`, `libxkbcommon0`, `libx11-6`, `libwayland-client0`, `xdg-desktop-portal`, dan backend portal desktop. Font CJK sistem membantu menampilkan judul Jepang.
+On Linux, use an X11 or Wayland desktop with OpenGL and a file chooser portal service. Example Debian/Ubuntu packages: `libgl1`, `libxkbcommon0`, `libx11-6`, `libwayland-client0`, `xdg-desktop-portal`, and the desktop portal backend. System CJK fonts help display Japanese titles.
 
 <details>
-<summary>Ekstensi Android dan Suwayomi</summary>
+<summary>Android extensions and Suwayomi</summary>
 
-1. Buka **Ekstensi → Unduh dan mulai**. Aplikasi mengambil paket [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) dari GitHub sekali, memeriksa SHA-256, lalu mengekstrak Java dan server. Jika arsip resmi sudah ada, pilih **Pilih arsip resmi**; pada sesi berikutnya pilih **Mulai lokal**.
-2. Pilih **Repositori** dan tempel alamat indeks dari penerbit tepercaya. Indeks bisa `index.pb`, `index.min.json`, atau `repo.json`. Klik **Tambah**, periksa tujuan, lalu konfirmasi. **Kelola** untuk menambah atau menghapus repositori; menghapus repositori tidak menghapus ekstensi terpasang.
-3. Cari nama ekstensi atau paket, pilih bahasa (misalnya **ID**), lalu **Pasang** dan periksa nama paket, repositori, dan alamat berkas sebelum mengonfirmasi. Untuk APK milik sendiri, pilih **Pasang APK** atau seret file ke jendela.
-4. Pilih sumber dan klik **Populer**, atau masukkan judul lalu **Cari**. Buka **Daftar bab → Unduh & baca**. Aplikasi memeriksa gambar dan menyimpan bab lengkap di `downloads/suwayomi` sebagai CBZ. Bab tetap tersedia di **Pustaka** dan MCP setelah server berhenti. Batas per bab: 5.000 halaman dan 512 MiB. Progres baca disimpan di desktop.
-5. Buka **Repositori → Pembaruan** untuk menyaring paket versi baru, lalu **Perbarui** dan konfirmasi. **Terpasang → Lepas** untuk mencopot ekstensi; unduhan desktop tetap ada. **Hentikan** menutup server lokal; menutup aplikasi secara normal juga menghentikannya.
+1. Open **Extensions → Download and start**. The app fetches the [Suwayomi Server v2.4.2373](https://github.com/Suwayomi/Suwayomi-Server/releases/tag/v2.4.2373) package from GitHub once, verifies its SHA-256, and extracts Java and the server. If the official archive is already present, choose **Choose official archive**; in later sessions choose **Start local**.
+2. Choose **Repositories** and paste the index address from a trusted publisher. Indexes can be `index.pb`, `index.min.json`, or `repo.json`. Click **Add**, check the destination, and confirm. Use **Manage** to add or remove repositories; removing a repository does not remove installed extensions.
+3. Search for an extension name or package, select a language (for example **ID**), then **Install** and check the package name, repository, and file address before confirming. For your own APK, choose **Install APK** or drag the file into the window.
+4. Choose a source and click **Popular**, or enter a title and **Search**. Open **Chapter list → Download & read**. The app verifies images and stores complete chapters in `downloads/suwayomi` as CBZ. Chapters remain available in the **Library** and MCP after the server stops. Limits per chapter: 5,000 pages and 512 MiB. Reading progress is stored on the desktop.
+5. Open **Repositories → Updates** to filter packages with new versions, then **Update** and confirm. **Installed → Uninstall** to remove an extension; desktop downloads remain. **Stop** shuts down the local server; closing the app normally also stops it.
 
-**Keiyoushi** memakai [indeks resmi](https://github.com/keiyoushi/extensions/raw/repo/index.pb). Sejak 0.3.1, menempelkan `https://github.com/keiyoushi/extensions` menampilkan alamat indeks tersebut sebelum konfirmasi. Jika repositori sudah terdaftar, klik **Muat ulang**. Untuk repositori GitHub lain, salin URL indeks dari README penerbit.
+**Keiyoushi** uses the [official index](https://github.com/keiyoushi/extensions/raw/repo/index.pb). Since 0.3.1, pasting `https://github.com/keiyoushi/extensions` shows that index address before confirmation. If the repository is already registered, click **Reload**. For other GitHub repositories, copy the index URL from the publisher's README.
 
-**Keamanan:** ekstensi menjalankan kode dengan izin akun server. Gunakan hanya repositori/berkas dari penerbit yang tepercaya. Tidak ada repositori atau APK bawaan; aplikasi meminta konfirmasi untuk setiap pemasangan/pembaruan. Suwayomi dapat memilih berkas JAR jika penerbit menyediakannya, dan konfirmasi menampilkan alamat yang dilaporkan server. Aplikasi tidak memverifikasi identitas penerbit.
+**Security:** extensions run code with the server account's permissions. Use only repositories/files from trusted publishers. There are no bundled repositories or APKs; the app asks for confirmation for every installation/update. Suwayomi may choose a JAR file if the publisher provides one, and the confirmation shows the address reported by the server. The app does not verify the publisher's identity.
 
-Repositori disimpan di server Suwayomi yang aktif. Gunakan HTTPS tanpa login, parameter, atau fragmen; HTTP hanya untuk loopback komputer server. Menu **Repositori** membutuhkan API GraphQL Suwayomi dengan extension store. Jika tidak tersedia di server lama, gunakan **Pasang APK**, perbarui server, atau **Muat ulang** indeks.
+Repositories are stored in the active Suwayomi server. Use HTTPS without login, parameters, or fragments; HTTP only for the server machine's loopback. The **Repositories** menu requires the Suwayomi GraphQL API with the extension store. If it is unavailable on older servers, use **Install APK**, update the server, or **Reload** the index.
 
-Server lokal hanya mendengarkan di `127.0.0.1` pada port sementara. Kredensial acak, basis data, APK terpasang, dan log berada di subfolder privat `suwayomi-data` dalam direktori data aplikasi; simpan folder ini dengan aman. Berkas pendukung ada di `suwayomi-runtime-v2.4.2373`. Pemasangan manual dari source: `cargo run --locked --example setup_suwayomi -- /jalur/ke/arsip`.
+The local server only listens on `127.0.0.1` on an ephemeral port. Random credentials, the database, installed APKs, and logs live in the private `suwayomi-data` subfolder in the app's data directory; keep this folder safe. Supporting files are in `suwayomi-runtime-v2.4.2373`. Manual installation from source: `cargo run --locked --example setup_suwayomi -- /path/to/archive`.
 
-Untuk server sendiri, masukkan alamat dasar seperti `http://127.0.0.1:4567` atau `https://komik.example.org` tanpa `/api/v1`. Dukung tanpa login atau Basic, dengan HTTP terbatas ke loopback. **Putuskan** menghapus sesi desktop dan menjaga server tetap berjalan. Perubahan repositori/ekstensi memengaruhi semua pengguna server tersebut.
+For your own server, enter a base address such as `http://127.0.0.1:4567` or `https://komik.example.org` without `/api/v1`. Supports no login or Basic, with HTTP restricted to loopback. **Disconnect** clears the desktop session and leaves the server running. Repository/extension changes affect all users of that server.
 
-Kompatibilitas mengikuti [API ekstensi Suwayomi](https://github.com/Suwayomi/Suwayomi-Server/blob/v2.4.2373/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/PackageTools.kt) versi 1.3–1.6. Fitur khusus Android, WebView, login interaktif, dan pengaturan khusus sumber dapat membuat sebagian ekstensi tidak berfungsi. Mode lokal menonaktifkan WebView. MCP hanya mengakses pustaka desktop dan tidak dapat memasang APK.
+Compatibility follows the [Suwayomi extension API](https://github.com/Suwayomi/Suwayomi-Server/blob/v2.4.2373/server/src/main/kotlin/suwayomi/tachidesk/manga/impl/util/PackageTools.kt) version 1.3–1.6. Android-specific features, WebView, interactive login, and source-specific settings may make some extensions not work. Local mode disables WebView. MCP only accesses the desktop library and cannot install APKs.
 
 </details>
 
-## Kontrol
+## Controls
 
-| Aksi | Tombol |
+| Action | Keys |
 | --- | --- |
-| Halaman kiri atau kanan | Panah kiri dan kanan, atau klik sisi halaman |
-| Maju satu halaman | Spasi atau Page Down |
-| Mundur satu halaman | Page Up |
-| Awal dan akhir bab | Home dan End |
-| Gulir webtoon | Roda, trackpad, panah atas dan bawah |
-| Pasang atau lepas penanda bab | B |
-| Sembunyikan dan tampilkan kontrol | Tab atau klik bagian tengah halaman |
-| Layar penuh | F11 |
-| Kembali dari pembaca | Esc |
-| Fokus pencarian di pustaka | Ctrl+F atau Cmd+F |
+| Left or right page | Left and right arrows, or click the side of the page |
+| Next page | Space or Page Down |
+| Previous page | Page Up |
+| Start and end of chapter | Home and End |
+| Webtoon scroll | Wheel, trackpad, up and down arrows |
+| Toggle chapter bookmark | B |
+| Hide and show controls | Tab or click the middle of the page |
+| Fullscreen | F11 |
+| Back from reader | Esc |
+| Focus search in library | Ctrl+F or Cmd+F |
 
-Mode kiri ke kanan, kanan ke kiri, dan webtoon tersedia dari pembaca atau **Pengaturan**. Halaman terakhir menandai bab selesai. Membaca ulang mempertahankan status ini. Klik **Selesai** pada bab untuk mereset progresnya.
+Left-to-right, right-to-left, and webtoon modes are available from the reader or **Settings**. The last page marks a chapter as finished. Re-reading keeps this status. Click **Done** on a chapter to reset its progress.
 
-## Server MCP lokal
+## Local MCP server
 
-Di **Pengaturan**, pilih **Salin konfigurasi MCP**. Tempel JSON pada klien yang mendukung `mcpServers`. Klien menjalankan server melalui [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Tidak ada port yang perlu dibuka. Konfigurasi awal mengaktifkan tiga alat baca. Hapus argumen `--read-only` untuk memakai kedelapan alat, termasuk perubahan progres. Lihat [contoh panggilan dan parameter](docs/MCP.md).
+In **Settings**, choose **Copy MCP configuration**. Paste the JSON into a client that supports `mcpServers`. The client runs the server over [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). There is no port to open. The initial configuration enables three read tools. Remove the `--read-only` argument to use all eight tools, including progress changes. See [example calls and parameters](docs/MCP.md).
 
-Aplikasi dan server menyimpan pustaka di direktori data lokal akun yang sama. Lokasi aktif ditampilkan di **Pengaturan**. Variabel `HORUST_HOME` bisa mengganti direktori ini. Pustaka aktif ada di `library.db` (SQLite); `library.lock` hanya dipakai saat migrasi pertama, `settings.json` menyimpan pengaturan, dan `downloads` berisi unduhan. `library.json` dari versi lama dimigrasikan otomatis saat pertama dibuka, lalu dibiarkan di tempatnya dan tidak dibaca atau ditulis lagi; salinan byte-identiknya tersimpan di `backups/library-v1-*.json`. Tutup kedua program sebelum menyalin data untuk cadangan. Sertakan komik asli secara terpisah. Jalur berkas dalam pustaka bersifat absolut.
+The app and server store the library in the same account's local data directory. The active location is shown in **Settings**. The `HORUST_HOME` variable can override this directory. The active library is in `library.db` (SQLite); `library.lock` is only used during the first migration, `settings.json` stores settings, and `downloads` holds downloads. `library.json` from older versions is migrated automatically on first open, then left in place and no longer read or written; a byte-identical copy is stored in `backups/library-v1-*.json`. Close both programs before copying data for backup. Include the original comics separately. File paths in the library are absolute.
 
-## Impor cadangan Mihon
+## Import Mihon backup
 
-Di **Pengaturan**, pilih **Impor cadangan Mihon** lalu pilih berkas `.tachibk` (termasuk `.proto.gz` atau protobuf mentah). Seri, bab jarak jauh, kategori, favorit, riwayat, penanda, dan progres masuk langsung ke pustaka tanpa mengunduh gambar. Impor ulang berkas yang sama memperbarui data tanpa menggandakan entri, dan progres hasil impor tidak hilang saat digabung dengan bab lokal. Laporan setelah impor menampilkan jumlah baru, digabung, dan gagal per jenis, sumber tanpa ekstensi terpasang, serta status ekstensi tiap sumber melalui Suwayomi bila terhubung. Fitur ini hanya mengimpor; Horust belum mengekspor cadangan Mihon.
+In **Settings**, choose **Import Mihon backup** and then select a `.tachibk` file (including `.proto.gz` or raw protobuf). Series, remote chapters, categories, favorites, history, bookmarks, and progress go straight into the library without downloading images. Re-importing the same file updates data without duplicating entries, and imported progress is not lost when merged with local chapters. The post-import report shows counts of new, merged, and failed items per type, sources without an installed extension, and each source's extension status via Suwayomi when connected. This feature only imports; Horust does not yet export Mihon backups.
 
-## Batas versi ini
+## Limitations of this version
 
-- Dukungan berkas lokal terbatas pada folder gambar serta CBZ/ZIP tanpa sandi. Belum mendukung RAR/CBR, 7z, EPUB, atau tracker.
-- Bab jarak jauh hasil impor cadangan tampil sebagai **Belum diunduh** dan belum dapat dibuka sampai fitur unduh tersedia; membaca dan penanda tetap dapat diubah.
-- Menu Katalog menggunakan [OPDS 1.2](https://specs.opds.io/opds-1.2). Katalog mendukung tautan satu origin tanpa pengalihan dan arsip CBZ/ZIP hingga 512 MiB. Pencarian katalog menyaring halaman yang sedang dibuka.
-- Pembaca memuat satu halaman hingga 64 MiB terkompresi. Halaman webtoon panjang dibagi menjadi beberapa tekstur. Citra di atas 32 megapiksel atau lebih lebar dari batas GPU dapat diperkecil. Bab besar dapat membutuhkan waktu lebih lama untuk dipindai.
+- Local file support is limited to image folders and passwordless CBZ/ZIP. RAR/CBR, 7z, EPUB, and trackers are not yet supported.
+- Remote chapters imported from backups appear as **Not downloaded** and cannot be opened until download support is available; reading status and bookmarks can still be changed.
+- The Catalog menu uses [OPDS 1.2](https://specs.opds.io/opds-1.2). The catalog supports single-origin links without redirects and CBZ/ZIP archives up to 512 MiB. Catalog search filters the currently open page.
+- The reader loads one page up to 64 MiB compressed. Long webtoon pages are split into multiple textures. Images above 32 megapixels or wider than the GPU limit may be downscaled. Large chapters may take longer to scan.
 
-## Build dari source
+## Build from source
 
-Pakai Rust stable beserta Cargo dan linker native sistem. Windows memakai toolchain MSVC dan Visual Studio Build Tools dengan dukungan C++. macOS memakai Xcode Command Line Tools. Di Ubuntu instal `build-essential` dan `pkg-config`. Rust 1.100.0 dipakai untuk build lokal.
+Use Rust stable with Cargo and the system's native linker. Windows uses the MSVC toolchain and Visual Studio Build Tools with C++ support. macOS uses Xcode Command Line Tools. On Ubuntu install `build-essential` and `pkg-config`. Rust 1.100.0 is used for local builds.
 
 ```sh
 cargo build --locked --release
@@ -132,31 +132,31 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-Tes OPDS dan Suwayomi membuka server sementara di loopback. Panduan uji APK asli buatan sendiri ada dalam `tests/android-fixture/README.md` di source. Kedua executable berada dalam `target/release`. Untuk membuat paket di OS tujuan gunakan Python 3.11+ dan salah satu perintah berikut.
+OPDS and Suwayomi tests open temporary servers on loopback. A guide to testing your own real APK is in `tests/android-fixture/README.md` in the source. Both executables are in `target/release`. To build packages on the target OS, use Python 3.11+ and one of the following commands.
 
 ```sh
 python3 scripts/package.py linux
 python scripts/package.py windows
-# macOS Apple Silicon, untuk paket universal
+# macOS Apple Silicon, for the universal package
 rustup target add x86_64-apple-darwin
 cargo build --locked --release --target x86_64-apple-darwin
 python3 scripts/package.py macos --intel target/x86_64-apple-darwin/release
 ```
 
-Workflow GitHub Actions menguji dan mengemas kedua executable pada masing-masing OS. Hasil build masuk ke `dist/` bersama checksum SHA-256. Lisensi proyek tersedia di LICENSE dan atribusi di NOTICE.
+The GitHub Actions workflow tests and packages both executables on each OS. Build output goes into `dist/` along with SHA-256 checksums. The project license is in LICENSE and attribution in NOTICE.
 
-### Build silang dari macOS
+### Cross-build from macOS
 
-Paket Windows x64 dan Linux x64 juga bisa dibangun di Mac dengan Zig 0.14.1. Pasang target Rust dan tentukan lokasi executable Zig. Skrip memakai pustaka sistem dari Zig dan arsip impor dari Cargo. Uji aplikasi pada OS sasaran sebelum mendistribusikannya.
+Windows x64 and Linux x64 packages can also be built on a Mac with Zig 0.14.1. Install the Rust targets and point to the Zig executable location. The script uses Zig's system libraries and an import archive from Cargo. Test the app on the target OS before distributing it.
 
 ```sh
 rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
-ZIG=/jalur/absolut/zig ./scripts/cross.sh
+ZIG=/path/to/zig ./scripts/cross.sh
 python3 scripts/check_package.py
 ```
 
-Pemeriksaan mencakup checksum paket, format executable, arsitektur, dan uji MCP jika OS paket sama dengan OS host. Untuk memperbarui ikon Mac di source, jalankan `cargo run --example icon` lalu `iconutil -c icns target/Horust.iconset -o assets/Horust.icns`.
+Checks cover package checksums, executable format, architecture, and MCP tests if the package OS matches the host OS. To update the Mac icon in the source, run `cargo run --example icon` then `iconutil -c icns target/Horust.iconset -o assets/Horust.icns`.
 
-## Lisensi
+## License
 
-Horust dilisensikan di bawah [Apache License 2.0](LICENSE). Lihat [NOTICE](NOTICE) untuk atribusi pada desain/tata letak file Mihon dan integrasi Suwayomi (MPL-2.0).
+Horust is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution to Mihon's file design/layout and the Suwayomi integration (MPL-2.0).

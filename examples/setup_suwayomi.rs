@@ -9,7 +9,7 @@ fn main() -> anyhow::Result<()> {
     let home = home()?;
     fs::create_dir_all(&home)?;
     if runtime::installed(&home) {
-        println!("Suwayomi sudah tersedia.");
+        println!("Suwayomi is already available.");
         return Ok(());
     }
     let progress = Progress::default();
@@ -19,6 +19,6 @@ fn main() -> anyhow::Result<()> {
         runtime::install(&home, &progress)?;
     }
     anyhow::ensure!(runtime::installed(&home));
-    println!("Suwayomi siap di {}", home.display());
+    println!("Suwayomi is ready at {}", home.display());
     Ok(())
 }

@@ -111,11 +111,11 @@ fn repository_installs_and_upgrades_only_the_confirmed_package() -> Result<()> {
                 1
             };
             let index=serde_json::json!([{
-                "name":"Tachiyomi: Uji Desktop","pkg":"dev.mihondesktop.fixture",
+                "name":"Tachiyomi: Desktop Test","pkg":"dev.mihondesktop.fixture",
                 "apk":format!("demo-v1.4.{version}.apk"),"lang":"id","version":format!("1.4.{version}"),
                 "code":version,"nsfw":0
             }]).to_string();
-            let metadata=br#"{"index_v2":null,"meta":{"name":"Uji Lokal","shortName":"UL","website":"https://example.org","signingKeyFingerprint":"test-only"}}"#;
+            let metadata=br#"{"index_v2":null,"meta":{"name":"Local Test","shortName":"LT","website":"https://example.org","signingKeyFingerprint":"test-only"}}"#;
             let (kind, body): (&str, &[u8]) = match req
                 .split_whitespace()
                 .nth(1)
@@ -140,7 +140,7 @@ fn repository_installs_and_upgrades_only_the_confirmed_package() -> Result<()> {
     });
     api.add_repository(&format!("{origin}/index.min.json"))?;
     let catalog = api.repositories()?;
-    assert_eq!(catalog.extension_stores[0].name, "Uji Lokal");
+    assert_eq!(catalog.extension_stores[0].name, "Local Test");
     let package = &catalog.extensions[0];
     assert_eq!(package.lang, "id");
     assert!(!package.is_installed);
@@ -151,7 +151,7 @@ fn repository_installs_and_upgrades_only_the_confirmed_package() -> Result<()> {
     assert!(api.installed_extensions()?.is_empty());
     api.apply_package(package)?;
     assert_eq!(api.installed_extensions()?[0].version_name, "1.4.1");
-    assert!(api.sources()?.iter().any(|s| s.name == "Uji Desktop"));
+    assert!(api.sources()?.iter().any(|s| s.name == "Desktop Test"));
     newer.store(true, Ordering::Relaxed);
     let catalog = api.repositories()?;
     let package = &catalog.extensions[0];

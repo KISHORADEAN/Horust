@@ -44,15 +44,15 @@ fn interrupted_chapter_never_reaches_library() -> Result<()> {
         for (expected, body) in [
             (
                 "source/47/search?searchTerm=A+%26+B&pageNum=1",
-                r#"{"mangaList":[{"id":33,"sourceId":"47","title":"Tes","url":"/uji"}],"hasNextPage":false}"#,
+                r#"{"mangaList":[{"id":33,"sourceId":"47","title":"Test","url":"/test"}],"hasNextPage":false}"#,
             ),
             (
                 "manga/33/chapters?onlineFetch=true",
-                r#"[{"id":91,"name":"Bab","index":1,"pageCount":-1,"mangaId":33,"url":"/1"}]"#,
+                r#"[{"id":91,"name":"Chapter","index":1,"pageCount":-1,"mangaId":33,"url":"/1"}]"#,
             ),
             (
                 "manga/33/chapter/1",
-                r#"{"id":91,"name":"Bab","index":1,"pageCount":1,"mangaId":33,"url":"/1"}"#,
+                r#"{"id":91,"name":"Chapter","index":1,"pageCount":1,"mangaId":33,"url":"/1"}"#,
             ),
             (
                 "manga/33/chapter/1/page/0?updateProgress=false",
@@ -111,11 +111,11 @@ fn real_android_extension_to_offline_reader() -> Result<()> {
     let source = api
         .sources()?
         .into_iter()
-        .find(|s| s.name == "Uji Desktop")
+        .find(|s| s.name == "Test Desktop")
         .expect("APK not loaded");
     assert_eq!(source.lang, "id");
-    let book = &api.search(&source.id, "Lintasan", 1)?.manga_list[0];
-    assert_eq!(book.title, "Lintasan APK");
+    let book = &api.search(&source.id, "Path", 1)?.manga_list[0];
+    assert_eq!(book.title, "Path APK");
     let chapter = &api.chapters(book.id)?[0];
     let listener = TcpListener::bind("127.0.0.1:14601")?;
     std::thread::spawn(move || {
@@ -143,9 +143,9 @@ fn real_android_extension_to_offline_reader() -> Result<()> {
     store.update_progress(id, 2)?;
     drop(server);
     let lib = store.snapshot()?;
-    assert_eq!(lib.series[0].title, "Lintasan APK");
+    assert_eq!(lib.series[0].title, "Path APK");
     let c = &lib.series[0].chapters[0];
-    assert_eq!((c.name.as_str(), c.pages, c.page), ("Bab 1", 3, 2));
+    assert_eq!((c.name.as_str(), c.pages, c.page), ("Chapter 1", 3, 2));
     assert_eq!(c.image(1)?.width(), 8);
     assert_eq!(c.image(3)?.width(), 10);
     let restarted = Local::start(home)?;
@@ -206,9 +206,9 @@ fn respond(stream: &mut std::net::TcpStream, status: &str, body: &str) {
 fn source(id: &str) -> SourceReport {
     SourceReport {
         id: id.into(),
-        name: format!("Sumber {id}"),
+        name: format!("Source {id}"),
         series: 1,
-        extension: ExtensionStatus::Unchecked("belum diperiksa".into()),
+        extension: ExtensionStatus::Unchecked("unchecked".into()),
     }
 }
 
@@ -218,8 +218,8 @@ fn classifies_installed_missing_null_and_non_numeric() -> Result<()> {
     let client = Client::new(&format!("http://{}", listener.local_addr()?), "a", "b")?;
     let server = std::thread::spawn(move || {
         let bodies = [
-            r#"{"data":{"source":{"extension":{"name":"Fiksi","pkgName":"dev.fiksi","isInstalled":true}}}}"#,
-            r#"{"data":{"source":{"extension":{"name":"Aksi","pkgName":"dev.aksi","isInstalled":false}}}}"#,
+            r#"{"data":{"source":{"extension":{"name":"Fiction","pkgName":"dev.fiksi","isInstalled":true}}}}"#,
+            r#"{"data":{"source":{"extension":{"name":"Action","pkgName":"dev.aksi","isInstalled":false}}}}"#,
             r#"{"data":{"source":null}}"#,
         ];
         for (index, body) in bodies.into_iter().enumerate() {
@@ -252,7 +252,7 @@ fn classifies_installed_missing_null_and_non_numeric() -> Result<()> {
     assert_eq!(
         sources[1].extension,
         ExtensionStatus::Missing {
-            name: Some("Aksi".into()),
+            name: Some("Action".into()),
             package: Some("dev.aksi".into()),
         }
     );
@@ -325,7 +325,7 @@ fn graphql_errors_and_missing_field_mark_remaining_unchecked() -> Result<()> {
     for body in [
         r#"{"data":{}}"#,
         r#"{"data":{"source":{}}}"#,
-        r#"{"data":{"source":{"extension":{"name":"Fiksi","pkgName":"dev"}}}}"#,
+        r#"{"data":{"source":{"extension":{"name":"Fiction","pkgName":"dev"}}}}"#,
     ] {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let client = Client::new(&format!("http://{}", listener.local_addr()?), "", "")?;
@@ -377,7 +377,7 @@ fn transport_or_auth_failure_is_unchecked_not_missing() -> Result<()> {
     for source in &sources {
         match &source.extension {
             ExtensionStatus::Unchecked(reason) => {
-                assert!(reason.contains("Akses ditolak"), "{reason}")
+                assert!(reason.contains("Access denied"), "{reason}")
             }
             other => panic!("unexpected status {other:?}"),
         }
@@ -393,7 +393,7 @@ fn no_client_marks_all_unchecked_with_hint() {
     for source in &sources {
         assert_eq!(
             source.extension,
-            ExtensionStatus::Unchecked("Suwayomi belum terhubung".into())
+            ExtensionStatus::Unchecked("Suwayomi is not connected".into())
         );
     }
 }

@@ -21,52 +21,52 @@ impl Edit {
     pub fn confirm(&self, ui: &mut Ui, server: &str) -> &'static str {
         match self {
             Self::Add(url) => {
-                ui.strong("Tambahkan repositori?");
+                ui.strong("Add repository?");
                 ui.label(url);
                 note(
                     ui,
                     format!(
-                        "{server} akan menyimpan alamat ini dan mengambil daftar ekstensi. Pilih hanya repositori yang kamu percaya."
+                        "{server} will store this address and fetch the extension list. Only choose repositories you trust."
                     ),
                 );
-                "Tambahkan"
+                "Add"
             }
             Self::Forget(store) => {
-                ui.strong(format!("Hapus repositori {}?", store.name));
+                ui.strong(format!("Remove repository {}?", store.name));
                 ui.label(&store.index_url);
                 note(
                     ui,
                     format!(
-                        "Daftar ini akan hilang dari {server} untuk semua pengguna. Ekstensi terpasang dan bab lokal tetap ada."
+                        "This list will disappear from {server} for all users. Installed extensions and local chapters are kept."
                     ),
                 );
-                "Hapus repositori"
+                "Remove repository"
             }
             Self::Apply(package) => {
                 let update = package.is_installed;
-                let verb = if update { "Perbarui" } else { "Pasang" };
-                ui.strong(format!("{verb} {} di {server}?", package.name));
+                let verb = if update { "Update" } else { "Install" };
+                ui.strong(format!("{verb} {} on {server}?", package.name));
                 ui.label(&package.pkg_name);
                 note(
                     ui,
                     if update {
-                        format!("Versi terpasang {}", package.version_name)
+                        format!("Installed version {}", package.version_name)
                     } else {
-                        format!("Versi {}", package.version_name)
+                        format!("Version {}", package.version_name)
                     },
                 );
-                ui.label("Repositori");
+                ui.label("Repository");
                 note(ui, package.store_index_url.as_deref().unwrap_or_default());
-                ui.label("Berkas dari repositori");
+                ui.label("File from repository");
                 note(ui, package.artifact().unwrap_or_default());
                 note(
                     ui,
-                    "Kode ekstensi berjalan dengan izin server. Lanjutkan hanya jika kamu percaya penerbit dan alamat berkas ini.",
+                    "Extension code runs with the server's permissions. Continue only if you trust the publisher and this file address.",
                 );
                 if update {
-                    "Percaya dan perbarui"
+                    "Trust and update"
                 } else {
-                    "Percaya dan pasang"
+                    "Trust and install"
                 }
             }
         }
@@ -76,23 +76,23 @@ impl Edit {
         let message = match self {
             Self::Add(address) => {
                 client.add_repository(&address)?;
-                "Repositori ditambahkan."
+                "Repository added."
             }
             Self::Forget(store) => {
                 client.remove_repository(&store.index_url)?;
-                "Repositori dihapus. Ekstensi terpasang tetap ada."
+                "Repository removed. Installed extensions are kept."
             }
             Self::Apply(package) => {
                 client.apply_package(&package)?;
                 let message = if package.is_installed {
-                    "Ekstensi diperbarui."
+                    "Extension updated."
                 } else {
-                    "Ekstensi terpasang. Pilih sumber untuk mulai membaca."
+                    "Extension installed. Choose a source to start reading."
                 };
                 return Ok(Response::Sources(
                     client
                         .sources()
-                        .context("Paket terpasang. Muat ulang sumber")?,
+                        .context("Package installed. Reload sources")?,
                     message,
                 ));
             }
@@ -100,7 +100,7 @@ impl Edit {
         Ok(Response::Repositories(
             client
                 .repositories()
-                .context("Perubahan tersimpan. Muat ulang repositori")?,
+                .context("Changes saved. Reload repositories")?,
             Some(message),
         ))
     }
@@ -122,20 +122,20 @@ impl View {
         let mut back = false;
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
-            back = ui.button("‹  Kembali").clicked();
-            ui.strong(format!("{} repositori", catalog.extension_stores.len()));
+            back = ui.button("‹  Back").clicked();
+            ui.strong(format!("{} repositories", catalog.extension_stores.len()));
             if !catalog.extension_stores.is_empty()
                 && ui
                     .button(if self.manage {
-                        "Daftar ekstensi"
+                        "Extension list"
                     } else {
-                        "Kelola"
+                        "Manage"
                     })
                     .clicked()
             {
                 self.manage = !self.manage;
             }
-            refresh = ui.button("Muat ulang").clicked();
+            refresh = ui.button("Reload").clicked();
         });
         if back {
             *self = Self::default();
@@ -148,15 +148,14 @@ impl View {
         if self.manage || catalog.extension_stores.is_empty() {
             card(ui).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.strong("Tambah repositori");
+                ui.strong("Add repository");
                 ui.visuals_mut().extreme_bg_color = ui.visuals().panel_fill;
-                let mut hint =
-                    "Gunakan URL indeks ekstensi dari penerbit yang kamu percaya.".to_owned();
+                let mut hint = "Use an extension index URL from a publisher you trust.".to_owned();
                 ui.horizontal(|ui| {
                     ui.add(
                         TextEdit::singleline(&mut self.address)
                             .desired_width((ui.available_width() - 126.).max(140.))
-                            .hint_text("https://contoh.org/index.pb"),
+                            .hint_text("https://example.org/index.pb"),
                     );
                     let url = self.address.trim();
                     let target = match repository_index(url) {
@@ -166,12 +165,12 @@ impl View {
                                 .iter()
                                 .any(|s| s.index_url == index) =>
                         {
-                            hint = "Alamat ini sudah terdaftar.".into();
+                            hint = "This address is already listed.".into();
                             None
                         }
                         Ok(index) => {
                             if index != url {
-                                hint = format!("Indeks Keiyoushi yang akan dipakai — {index}");
+                                hint = format!("Keiyoushi index that will be used — {index}");
                             }
                             Some(index)
                         }
@@ -182,9 +181,7 @@ impl View {
                             None
                         }
                     };
-                    if ui
-                        .add_enabled(target.is_some(), primary("Tambah"))
-                        .clicked()
+                    if ui.add_enabled(target.is_some(), primary("Add")).clicked()
                         && let Some(index) = target
                     {
                         edit = Some(Edit::Add(index.into()));
@@ -199,7 +196,7 @@ impl View {
                         if row(
                             ui,
                             &format!("{}  ·  {}", repo.name, repo.index_url),
-                            "Hapus",
+                            "Remove",
                         )
                         .clicked()
                         {
@@ -214,10 +211,10 @@ impl View {
                 ui.add(
                     TextEdit::singleline(&mut self.search)
                         .desired_width((ui.available_width() - 340.).max(140.))
-                        .hint_text("Cari ekstensi atau paket…"),
+                        .hint_text("Search extensions or packages…"),
                 );
                 let label = if self.language.is_empty() {
-                    "Semua bahasa".into()
+                    "All languages".into()
                 } else {
                     self.language.to_uppercase()
                 };
@@ -225,7 +222,7 @@ impl View {
                     .width(140.)
                     .selected_text(label)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.language, String::new(), "Semua bahasa");
+                        ui.selectable_value(&mut self.language, String::new(), "All languages");
                         for lang in langs {
                             ui.selectable_value(
                                 &mut self.language,
@@ -234,7 +231,7 @@ impl View {
                             );
                         }
                     });
-                ui.checkbox(&mut self.updates, "Pembaruan");
+                ui.checkbox(&mut self.updates, "Updates");
             });
             let results = filter(
                 &catalog.extensions,
@@ -245,13 +242,13 @@ impl View {
             if catalog.extensions.is_empty() {
                 note(
                     ui,
-                    "Tidak ada paket. Periksa URL dan koneksi server, lalu muat ulang.",
+                    "No packages. Check the URL and server connection, then reload.",
                 );
             } else {
                 note(
                     ui,
                     format!(
-                        "{} ekstensi  ·  {} pembaruan tersedia",
+                        "{} extensions  ·  {} updates available",
                         results.len(),
                         catalog.extensions.iter().filter(|p| p.has_update).count()
                     ),
@@ -263,13 +260,13 @@ impl View {
                     for index in range {
                         let p = results[index];
                         let action = if p.is_obsolete {
-                            "Usang"
+                            "Obsolete"
                         } else if p.has_update {
-                            "Perbarui"
+                            "Update"
                         } else if p.is_installed {
-                            "Terpasang"
+                            "Installed"
                         } else {
-                            "Pasang"
+                            "Install"
                         };
                         let title = format!(
                             "{}  ·  {}  ·  {}",
@@ -286,9 +283,9 @@ impl View {
                         }
                         response.on_hover_text(&p.pkg_name).on_disabled_hover_text(
                             if p.is_installed && !p.has_update {
-                                "Sudah terpasang"
+                                "Already installed"
                             } else {
-                                "Paket usang atau alamat unduhan tidak didukung"
+                                "Obsolete package or unsupported download address"
                             },
                         );
                     }
@@ -356,13 +353,13 @@ mod tests {
                 name: "Keiyoushi".into(),
                 index_url: index.into(),
             });
-        assert!(draw(&mut view).contains("sudah terdaftar"));
+        assert!(draw(&mut view).contains("already listed"));
     }
 
     #[test]
     fn package_filters_combine_language_text_and_update_status() {
         let sample = Package {
-            name: "Uji".into(),
+            name: "Test".into(),
             pkg_name: "dev.example.indo".into(),
             lang: "id".into(),
             version_name: "1.4.1".into(),
@@ -385,7 +382,7 @@ mod tests {
             sample,
         ];
         assert_eq!(filter(&items, " INDO ", "id", true), vec![&items[2]]);
-        assert_eq!(filter(&items, "uji", "", false).len(), 3);
-        assert!(filter(&items, "Lain", "id", false).is_empty());
+        assert_eq!(filter(&items, "test", "", false).len(), 3);
+        assert!(filter(&items, "Other", "id", false).is_empty());
     }
 }

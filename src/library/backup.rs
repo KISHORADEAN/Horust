@@ -220,7 +220,7 @@ impl<R: Read> Read for Bounded<R> {
             if self.read > self.limit {
                 return Err(io::Error::new(
                     ErrorKind::InvalidData,
-                    "Ukuran cadangan melebihi batas",
+                    "Backup size exceeds the limit",
                 ));
             }
         }
@@ -243,27 +243,27 @@ fn read_byte<R: Read + ?Sized>(reader: &mut R) -> io::Result<Option<u8>> {
 fn read_varint<R: Read + ?Sized>(reader: &mut R, allow_eof: bool) -> Result<Option<u64>> {
     let mut value = 0u64;
     for n in 0..10 {
-        let Some(byte) = read_byte(reader).context("Gagal membaca cadangan")? else {
+        let Some(byte) = read_byte(reader).context("Failed to read backup")? else {
             if n == 0 && allow_eof {
                 return Ok(None);
             }
-            bail!("Angka varint terpotong");
+            bail!("Truncated varint");
         };
         if n == 9 && byte > 1 {
-            bail!("Angka varint terlalu besar");
+            bail!("Varint is too large");
         }
         value |= u64::from(byte & 0x7f) << (7 * n);
         if byte & 0x80 == 0 {
             return Ok(Some(value));
         }
     }
-    bail!("Angka varint terlalu panjang")
+    bail!("Varint is too long")
 }
 
 fn read_exact<R: Read + ?Sized>(reader: &mut R, bytes: &mut [u8]) -> Result<()> {
     reader
         .read_exact(bytes)
-        .context("Cadangan rusak atau terpotong")
+        .context("Backup is corrupt or truncated")
 }
 
 fn skip_exact<R: Read + ?Sized>(reader: &mut R, mut len: u64) -> Result<()> {
@@ -287,8 +287,8 @@ fn skip_field<R: Read + ?Sized>(reader: &mut R, wire: u8) -> Result<()> {
             skip_exact(reader, len)?;
         }
         5 => skip_exact(reader, 4)?,
-        3 | 4 => bail!("Grup protobuf tidak didukung"),
-        _ => bail!("Jenis wire {wire} tidak dikenal"),
+        3 | 4 => bail!("Protobuf groups are not supported"),
+        _ => bail!("Unknown wire type {wire}"),
     }
     Ok(())
 }
@@ -297,36 +297,34 @@ fn slice_varint(bytes: &[u8], mut pos: usize) -> Result<(u64, usize)> {
     let mut value = 0u64;
     for n in 0..10 {
         let Some(&byte) = bytes.get(pos) else {
-            bail!("Angka varint terpotong");
+            bail!("Truncated varint");
         };
         pos += 1;
         if n == 9 && byte > 1 {
-            bail!("Angka varint terlalu besar");
+            bail!("Varint is too large");
         }
         value |= u64::from(byte & 0x7f) << (7 * n);
         if byte & 0x80 == 0 {
             return Ok((value, pos));
         }
     }
-    bail!("Angka varint terlalu panjang")
+    bail!("Varint is too long")
 }
 
 fn skip_slice_field(bytes: &[u8], pos: usize, wire: u8) -> Result<usize> {
     let end = match wire {
         0 => return Ok(slice_varint(bytes, pos)?.1),
-        1 => pos.checked_add(8).context("Panjang field tidak valid")?,
+        1 => pos.checked_add(8).context("Invalid field length")?,
         2 => {
             let (len, start) = slice_varint(bytes, pos)?;
-            let len = usize::try_from(len).context("Panjang field tidak valid")?;
-            start
-                .checked_add(len)
-                .context("Panjang field tidak valid")?
+            let len = usize::try_from(len).context("Invalid field length")?;
+            start.checked_add(len).context("Invalid field length")?
         }
-        5 => pos.checked_add(4).context("Panjang field tidak valid")?,
-        3 | 4 => bail!("Grup protobuf tidak didukung"),
-        _ => bail!("Jenis wire {wire} tidak dikenal"),
+        5 => pos.checked_add(4).context("Invalid field length")?,
+        3 | 4 => bail!("Protobuf groups are not supported"),
+        _ => bail!("Unknown wire type {wire}"),
     };
-    ensure!(end <= bytes.len(), "Catatan cadangan terpotong");
+    ensure!(end <= bytes.len(), "Backup record is truncated");
     Ok(end)
 }
 
@@ -341,12 +339,12 @@ fn scan_manga(bytes: &[u8]) -> Result<(Vec<i64>, usize)> {
         pos = next;
         let field = tag >> 3;
         let wire = (tag & 7) as u8;
-        ensure!(field != 0, "Nomor field 0 tidak valid");
+        ensure!(field != 0, "Invalid field number 0");
         match (field, wire) {
             (16, 2) => {
                 chapters = chapters
                     .checked_add(1)
-                    .context("Jumlah bab melebihi batas")?;
+                    .context("Chapter count exceeds the limit")?;
                 pos = skip_slice_field(bytes, pos, wire)?;
             }
             (17, 0) => {
@@ -356,11 +354,9 @@ fn scan_manga(bytes: &[u8]) -> Result<(Vec<i64>, usize)> {
             }
             (17, 2) => {
                 let (len, start) = slice_varint(bytes, pos)?;
-                let len = usize::try_from(len).context("Panjang field tidak valid")?;
-                let end = start
-                    .checked_add(len)
-                    .context("Panjang field tidak valid")?;
-                ensure!(end <= bytes.len(), "Catatan cadangan terpotong");
+                let len = usize::try_from(len).context("Invalid field length")?;
+                let end = start.checked_add(len).context("Invalid field length")?;
+                ensure!(end <= bytes.len(), "Backup record is truncated");
                 let mut inner = start;
                 while inner < end {
                     let (value, next) = slice_varint(&bytes[..end], inner)?;
@@ -369,7 +365,7 @@ fn scan_manga(bytes: &[u8]) -> Result<(Vec<i64>, usize)> {
                 }
                 pos = end;
             }
-            (17, _) => bail!("Jenis wire {wire} tidak sesuai untuk kategori"),
+            (17, _) => bail!("Wire type {wire} is invalid for categories"),
             _ => pos = skip_slice_field(bytes, pos, wire)?,
         }
     }
@@ -450,8 +446,8 @@ pub(super) fn parse_backup(
     path: &Path,
     on_item: &mut dyn FnMut(BackupItem) -> Result<()>,
 ) -> Result<()> {
-    let mut file = File::open(path)
-        .with_context(|| format!("Tidak dapat membuka cadangan {}", path.display()))?;
+    let mut file =
+        File::open(path).with_context(|| format!("Cannot open backup {}", path.display()))?;
     let mut prefix = [0u8; 3];
     let mut n = 0;
     while n < prefix.len() {
@@ -459,13 +455,13 @@ pub(super) fn parse_backup(
             Ok(0) => break,
             Ok(count) => n += count,
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e).context("Gagal membaca cadangan"),
+            Err(e) => return Err(e).context("Failed to read backup"),
         }
     }
     let gzip = n >= 2 && prefix[0] == 0x1f && prefix[1] == 0x8b;
     if !gzip {
         let json = n >= 2 && prefix[0] == b'{' && matches!(prefix[1], b'}' | b'"' | b'\n');
-        ensure!(!json, "Berkas ini bukan cadangan Mihon");
+        ensure!(!json, "This file is not a Mihon backup");
     }
     let source = Cursor::new(prefix[..n].to_vec()).chain(file);
     let decoded: Box<dyn Read> = if gzip {
@@ -482,29 +478,29 @@ pub(super) fn parse_backup(
         };
         let field = tag >> 3;
         let wire = (tag & 7) as u8;
-        ensure!(field != 0, "Nomor field 0 tidak valid");
+        ensure!(field != 0, "Invalid field number 0");
         match field {
             1 | 2 | 101 => {
-                ensure!(
-                    wire == 2,
-                    "Jenis wire {wire} tidak sesuai untuk field {field}"
-                );
+                ensure!(wire == 2, "Wire type {wire} is invalid for field {field}");
                 let len = read_varint(&mut reader, false)?.unwrap();
-                ensure!(len <= MAX_RECORD as u64, "Catatan cadangan terlalu besar");
+                ensure!(len <= MAX_RECORD as u64, "Backup record is too large");
                 let len = len as usize;
                 let mut bytes = vec![0u8; len];
                 read_exact(&mut reader, &mut bytes)?;
                 match field {
                     1 => {
                         let (refs, scanned_chapters) = scan_manga(&bytes)?;
-                        ensure!(manga_count < MAX_MANGA, "Jumlah seri melebihi batas");
+                        ensure!(manga_count < MAX_MANGA, "Series count exceeds the limit");
                         let total = chapter_count
                             .checked_add(scanned_chapters)
-                            .context("Jumlah bab melebihi batas")?;
-                        ensure!(total <= MAX_CHAPTERS, "Jumlah bab melebihi batas");
+                            .context("Chapter count exceeds the limit")?;
+                        ensure!(total <= MAX_CHAPTERS, "Chapter count exceeds the limit");
                         let raw =
-                            RawManga::decode(bytes.as_slice()).context("Catatan seri rusak")?;
-                        ensure!(raw.chapters.len() == scanned_chapters, "Catatan seri rusak");
+                            RawManga::decode(bytes.as_slice()).context("Corrupt series record")?;
+                        ensure!(
+                            raw.chapters.len() == scanned_chapters,
+                            "Corrupt series record"
+                        );
                         let item = normalize_manga(raw, refs);
                         manga_count += 1;
                         chapter_count = total;
@@ -512,12 +508,12 @@ pub(super) fn parse_backup(
                     }
                     2 => {
                         let raw = RawCategory::decode(bytes.as_slice())
-                            .context("Catatan kategori rusak")?;
+                            .context("Corrupt category record")?;
                         on_item(BackupItem::Category(normalize_category(raw)))?;
                     }
                     _ => {
                         let raw =
-                            RawSource::decode(bytes.as_slice()).context("Catatan sumber rusak")?;
+                            RawSource::decode(bytes.as_slice()).context("Corrupt source record")?;
                         on_item(BackupItem::Source(normalize_source(raw)))?;
                     }
                 }
@@ -525,19 +521,19 @@ pub(super) fn parse_backup(
             _ => skip_field(&mut reader, wire)?,
         }
     }
-    ensure!(manga_count > 0, "Cadangan tidak berisi pustaka");
+    ensure!(manga_count > 0, "Backup contains no library");
     Ok(())
 }
 
-const SERIES_INVALID: &str = "Seri tanpa URL atau sumber";
-const SERIES_SKIPPED: &str = "Seri dilewati";
-const CHAPTER_NO_URL: &str = "Bab tanpa URL";
-const HISTORY_NOT_FOUND: &str = "Bab tidak ditemukan";
-const CATEGORY_NO_NAME: &str = "Kategori tanpa nama";
-const CATEGORY_NOT_FOUND: &str = "Kategori tidak ditemukan";
-const TRACKER_NO_ID: &str = "Tautan pelacak tanpa ID";
-const OTHER_REASON: &str = "Lainnya";
-const NO_NAME: &str = "<tanpa nama>";
+const SERIES_INVALID: &str = "Series without URL or source";
+const SERIES_SKIPPED: &str = "Series skipped";
+const CHAPTER_NO_URL: &str = "Chapter without URL";
+const HISTORY_NOT_FOUND: &str = "Chapter not found";
+const CATEGORY_NO_NAME: &str = "Category without a name";
+const CATEGORY_NOT_FOUND: &str = "Category not found";
+const TRACKER_NO_ID: &str = "Tracker link without an ID";
+const OTHER_REASON: &str = "Other";
+const NO_NAME: &str = "<no name>";
 
 #[derive(Default)]
 struct FailureBuilder {
@@ -1096,15 +1092,15 @@ impl ImportState {
             for row in rows {
                 let (id, count, name) = row?;
                 let name = if name.is_empty() {
-                    format!("Sumber {id}")
+                    format!("Source {id}")
                 } else {
                     name
                 };
                 sources.push(SourceReport {
                     id,
                     name,
-                    series: usize::try_from(count).context("Jumlah seri rusak")?,
-                    extension: ExtensionStatus::Unchecked("belum diperiksa".into()),
+                    series: usize::try_from(count).context("Corrupt series count")?,
+                    extension: ExtensionStatus::Unchecked("unchecked".into()),
                 });
             }
         }
@@ -1225,7 +1221,7 @@ mod tests {
     fn tracking(sync_id: Option<i64>, media_id_int: Option<i64>, media_id: Option<i64>) -> Vec<u8> {
         let mut fields = vec![
             field_bytes(4, b"https://track.example/u"),
-            field_bytes(5, b"Judul"),
+            field_bytes(5, b"Title"),
         ];
         if let Some(v) = sync_id {
             fields.push(field_varint(1, v as u64));
@@ -1245,24 +1241,24 @@ mod tests {
             field_varint(500, 7),
             tag(501, 1),
             vec![1; 8],
-            field_bytes(502, b"abaikan"),
+            field_bytes(502, b"ignore"),
             tag(503, 5),
             vec![2; 4],
         ]);
         let raw = message(&[
             unknown.clone(),
-            field_bytes(2, &category("Pertama", 1, 9, 5)),
-            field_bytes(101, &source("Sumber", 42)),
+            field_bytes(2, &category("First", 1, 9, 5)),
+            field_bytes(101, &source("Source", 42)),
             field_bytes(
                 1,
                 &manga(&[
                     field_varint(1, 42),
-                    field_bytes(2, b"/seri"),
-                    field_bytes(3, b"Judul"),
+                    field_bytes(2, b"/series"),
+                    field_bytes(3, b"Title"),
                 ]),
             ),
-            field_bytes(2, &category("Kedua", 2, 10, 0)),
-            field_bytes(101, &source("Sumber Lain", 43)),
+            field_bytes(2, &category("Second", 2, 10, 0)),
+            field_bytes(101, &source("Other Source", 43)),
         ]);
         let compressed = gzip(&raw);
         assert_eq!(&compressed[..2], &[0x1f, 0x8b]);
@@ -1272,7 +1268,7 @@ mod tests {
         assert_eq!(
             items[0],
             BackupItem::Category(BackupCategory {
-                name: "Pertama".into(),
+                name: "First".into(),
                 order: 1,
                 id: 9,
                 flags: 5,
@@ -1281,15 +1277,15 @@ mod tests {
         assert_eq!(
             items[1],
             BackupItem::Source(BackupSource {
-                name: "Sumber".into(),
+                name: "Source".into(),
                 source_id: 42,
             })
         );
         match &items[2] {
             BackupItem::Manga(m) => {
                 assert_eq!(m.source, 42);
-                assert_eq!(m.url, "/seri");
-                assert_eq!(m.title, "Judul");
+                assert_eq!(m.url, "/series");
+                assert_eq!(m.title, "Title");
                 assert!(m.favorite);
                 assert_eq!(m.date_added, 0);
                 assert!(m.chapters.is_empty());
@@ -1300,7 +1296,7 @@ mod tests {
         assert_eq!(
             items[3],
             BackupItem::Category(BackupCategory {
-                name: "Kedua".into(),
+                name: "Second".into(),
                 order: 2,
                 id: 10,
                 flags: 0,
@@ -1309,7 +1305,7 @@ mod tests {
         assert_eq!(
             items[4],
             BackupItem::Source(BackupSource {
-                name: "Sumber Lain".into(),
+                name: "Other Source".into(),
                 source_id: 43,
             })
         );
@@ -1322,7 +1318,7 @@ mod tests {
             field_varint(17, 1),
             field_varint(17, 2),
             field_bytes(17, &message(&[varint(3), varint(4)])),
-            field_bytes(200, b"abaikan"),
+            field_bytes(200, b"ignore"),
             field_varint(201, 99),
         ]);
         let packed = message(&[
@@ -1357,36 +1353,36 @@ mod tests {
         let record = manga(&[
             field_varint(1, 123),
             field_bytes(2, b"/url"),
-            field_bytes(3, b"Judul"),
-            field_bytes(4, b"Artis"),
-            field_bytes(5, b"Penulis"),
-            field_bytes(6, b"Deskripsi"),
+            field_bytes(3, b"Title"),
+            field_bytes(4, b"Artist"),
+            field_bytes(5, b"Author"),
+            field_bytes(6, b"Description"),
             field_varint(13, 1000),
             field_varint(100, 0),
-            field_bytes(16, &chapter("/bab-1", "Bab 1", true, true, 5, 2000)),
-            field_bytes(104, &history("/bab-1", 5000, 900)),
+            field_bytes(16, &chapter("/chapter-1", "Chapter 1", true, true, 5, 2000)),
+            field_bytes(104, &history("/chapter-1", 5000, 900)),
             field_bytes(18, &tracking(Some(7), Some(11), Some(22))),
             field_bytes(18, &tracking(None, None, None)),
         ]);
         let raw = message(&[
             field_bytes(1, &record),
-            field_bytes(101, &source("Sumber", 123)),
+            field_bytes(101, &source("Source", 123)),
         ]);
         let items = parse(&raw).unwrap();
         let BackupItem::Manga(m) = &items[0] else {
             panic!("expected manga");
         };
         assert_eq!(m.source, 123);
-        assert_eq!(m.author, "Penulis");
-        assert_eq!(m.artist, "Artis");
-        assert_eq!(m.description, "Deskripsi");
+        assert_eq!(m.author, "Author");
+        assert_eq!(m.artist, "Artist");
+        assert_eq!(m.description, "Description");
         assert_eq!(m.date_added, 1000);
         assert!(!m.favorite);
         assert_eq!(
             m.chapters,
             vec![BackupChapter {
-                url: "/bab-1".into(),
-                name: "Bab 1".into(),
+                url: "/chapter-1".into(),
+                name: "Chapter 1".into(),
                 read: true,
                 bookmark: true,
                 last_page_read: 5,
@@ -1396,7 +1392,7 @@ mod tests {
         assert_eq!(
             m.history,
             vec![BackupHistory {
-                url: "/bab-1".into(),
+                url: "/chapter-1".into(),
                 last_read: 5000,
                 read_duration: 900,
             }]
@@ -1409,7 +1405,7 @@ mod tests {
                 library_id: 0,
                 media_id_int: 11,
                 tracking_url: "https://track.example/u".into(),
-                title: "Judul".into(),
+                title: "Title".into(),
                 last_chapter_read: 0.0,
                 total_chapters: 0,
                 score: 0.0,
@@ -1425,7 +1421,7 @@ mod tests {
         assert_eq!(
             items[1],
             BackupItem::Source(BackupSource {
-                name: "Sumber".into(),
+                name: "Source".into(),
                 source_id: 123,
             })
         );
@@ -1434,18 +1430,18 @@ mod tests {
     #[test]
     fn rejects_bad_input() {
         let err = |bytes: &[u8]| parse(bytes).unwrap_err().to_string();
-        assert!(err(b"").contains("Cadangan tidak berisi pustaka"));
-        let only_category = message(&[field_bytes(2, &category("Kosong", 0, 1, 0))]);
-        assert!(err(&only_category).contains("Cadangan tidak berisi pustaka"));
+        assert!(err(b"").contains("Backup contains no library"));
+        let only_category = message(&[field_bytes(2, &category("Empty", 0, 1, 0))]);
+        assert!(err(&only_category).contains("Backup contains no library"));
         for json in [&b"{}"[..], b"{\"a\":1}", b"{\n\"a\":1}"] {
-            assert!(err(json).contains("bukan cadangan Mihon"), "{json:?}");
+            assert!(err(json).contains("not a Mihon backup"), "{json:?}");
         }
         assert!(err(&[0x80]).contains("varint"));
         let truncated = message(&[tag(1, 2), varint(5), vec![1, 2]]);
         assert!(parse(&truncated).is_err());
         let mut too_big = tag(1, 2);
         too_big.extend(varint(MAX_RECORD as u64 + 1));
-        assert!(err(&too_big).contains("terlalu besar"));
+        assert!(err(&too_big).contains("too large"));
         assert!(parse(&[0x00]).is_err());
         for wire in [3u8, 4, 6, 7] {
             assert!(parse(&tag(1, wire)).is_err(), "wire {wire}");
@@ -1459,7 +1455,8 @@ mod tests {
         for _ in 0..100_001 {
             many.extend_from_slice(&manga_entry);
         }
-        assert!(parse(&many).unwrap_err().to_string().contains("seri"));
+        let err = parse(&many).unwrap_err().to_string();
+        assert!(err.contains("Series count exceeds the limit"), "{err}");
         let mut at_limit = Vec::with_capacity(200_000);
         for _ in 0..MAX_MANGA {
             at_limit.extend_from_slice(&manga_entry);
@@ -1472,7 +1469,8 @@ mod tests {
             chapters.extend_from_slice(&chapter_entry);
         }
         let record = field_bytes(1, &chapters);
-        assert!(parse(&record).unwrap_err().to_string().contains("bab"));
+        let err = parse(&record).unwrap_err().to_string();
+        assert!(err.contains("Chapter count exceeds the limit"), "{err}");
     }
 
     #[test]
@@ -1510,66 +1508,66 @@ mod tests {
     #[test]
     fn failure_groups_cap_at_fifty_and_preserve_total() {
         const REASONS: [&str; 51] = [
-            "alasan 01",
-            "alasan 02",
-            "alasan 03",
-            "alasan 04",
-            "alasan 05",
-            "alasan 06",
-            "alasan 07",
-            "alasan 08",
-            "alasan 09",
-            "alasan 10",
-            "alasan 11",
-            "alasan 12",
-            "alasan 13",
-            "alasan 14",
-            "alasan 15",
-            "alasan 16",
-            "alasan 17",
-            "alasan 18",
-            "alasan 19",
-            "alasan 20",
-            "alasan 21",
-            "alasan 22",
-            "alasan 23",
-            "alasan 24",
-            "alasan 25",
-            "alasan 26",
-            "alasan 27",
-            "alasan 28",
-            "alasan 29",
-            "alasan 30",
-            "alasan 31",
-            "alasan 32",
-            "alasan 33",
-            "alasan 34",
-            "alasan 35",
-            "alasan 36",
-            "alasan 37",
-            "alasan 38",
-            "alasan 39",
-            "alasan 40",
-            "alasan 41",
-            "alasan 42",
-            "alasan 43",
-            "alasan 44",
-            "alasan 45",
-            "alasan 46",
-            "alasan 47",
-            "alasan 48",
-            "alasan 49",
-            "alasan 50",
-            "alasan 51",
+            "reason 01",
+            "reason 02",
+            "reason 03",
+            "reason 04",
+            "reason 05",
+            "reason 06",
+            "reason 07",
+            "reason 08",
+            "reason 09",
+            "reason 10",
+            "reason 11",
+            "reason 12",
+            "reason 13",
+            "reason 14",
+            "reason 15",
+            "reason 16",
+            "reason 17",
+            "reason 18",
+            "reason 19",
+            "reason 20",
+            "reason 21",
+            "reason 22",
+            "reason 23",
+            "reason 24",
+            "reason 25",
+            "reason 26",
+            "reason 27",
+            "reason 28",
+            "reason 29",
+            "reason 30",
+            "reason 31",
+            "reason 32",
+            "reason 33",
+            "reason 34",
+            "reason 35",
+            "reason 36",
+            "reason 37",
+            "reason 38",
+            "reason 39",
+            "reason 40",
+            "reason 41",
+            "reason 42",
+            "reason 43",
+            "reason 44",
+            "reason 45",
+            "reason 46",
+            "reason 47",
+            "reason 48",
+            "reason 49",
+            "reason 50",
+            "reason 51",
         ];
         let mut builder = FailureBuilder::new();
         for reason in REASONS.iter().take(49) {
             builder.add(Entity::Series, reason, reason);
         }
-        builder.add(Entity::Tracker, REASONS[49], "contoh");
-        builder.add(Entity::Chapter, REASONS[50], "contoh");
-        builder.add(Entity::History, REASONS[50], "contoh");
-        builder.add(Entity::Series, REASONS[0], "ulang");
+        builder.add(Entity::Tracker, REASONS[49], "example");
+        builder.add(Entity::Chapter, REASONS[50], "example");
+        builder.add(Entity::History, REASONS[50], "example");
+        builder.add(Entity::Series, REASONS[0], "repeat");
 
         let report = BackupReport {
             failures: builder.finish(),
@@ -1583,13 +1581,13 @@ mod tests {
         assert_eq!(report.failures[0].count, 2);
         assert_eq!(
             report.failures[0].examples,
-            vec![REASONS[0].to_owned(), "ulang".to_owned()]
+            vec![REASONS[0].to_owned(), "repeat".to_owned()]
         );
         let other = &report.failures[49];
         assert_eq!(other.entity, Entity::Other);
-        assert_eq!(other.reason, "Lainnya");
+        assert_eq!(other.reason, "Other");
         assert_eq!(other.count, 3);
-        assert_eq!(other.examples, vec!["contoh".to_owned()]);
+        assert_eq!(other.examples, vec!["example".to_owned()]);
         assert_eq!(report.failed_total(), 53);
         assert!(
             report

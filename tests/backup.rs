@@ -27,7 +27,7 @@ fn remote_track() -> TrackFixture {
         media_id_int: 11,
         media_id: 22,
         tracking_url: "https://track.example/u".into(),
-        title: "Judul Track".into(),
+        title: "Track Title".into(),
         last_chapter_read: 2.5,
         total_chapters: 10,
         score: 8.0,
@@ -40,23 +40,29 @@ fn remote_track() -> TrackFixture {
 
 fn remote_items(categories_first: bool) -> Vec<Vec<u8>> {
     let categories = vec![
-        field_bytes(2, &category("Fiksi", 1, 10, 2)),
-        field_bytes(2, &category("Aksi", 2, 11, 0)),
+        field_bytes(2, &category("Fiction", 1, 10, 2)),
+        field_bytes(2, &category("Action", 2, 11, 0)),
     ];
-    let source = vec![field_bytes(101, &source("KomikIndo", 123))];
+    let source = vec![field_bytes(101, &source("ComicIndo", 123))];
     let manga = field_bytes(
         1,
         &manga(&[
             field_int(1, 123),
             field_bytes(2, b"/manga/a"),
-            field_bytes(3, b"Judul A"),
+            field_bytes(3, b"Title A"),
             field_bytes(4, b"Art"),
-            field_bytes(6, b"Deskripsi"),
+            field_bytes(6, b"Description"),
             field_int(17, 1),
             field_int(17, 2),
-            field_bytes(16, &chapter("/a/1", "Bab 1 Awal", true, false, 0, 2000)),
-            field_bytes(16, &chapter("/a/1", "Bab 1 Duplikat", false, true, 3, 1500)),
-            field_bytes(16, &chapter("/a/2", "Bab 2", false, false, 0, 0)),
+            field_bytes(
+                16,
+                &chapter("/a/1", "Chapter 1 Beginning", true, false, 0, 2000),
+            ),
+            field_bytes(
+                16,
+                &chapter("/a/1", "Chapter 1 Duplicate", false, true, 3, 1500),
+            ),
+            field_bytes(16, &chapter("/a/2", "Chapter 2", false, false, 0, 0)),
             field_bytes(104, &history("/a/1", 500, 70)),
             field_bytes(18, &remote_track().bytes()),
         ]),
@@ -146,9 +152,9 @@ fn imports_remote_library_categories_history_tracks_and_sources() -> Result<()> 
         report.sources,
         vec![SourceReport {
             id: "123".into(),
-            name: "KomikIndo".into(),
+            name: "ComicIndo".into(),
             series: 1,
-            extension: ExtensionStatus::Unchecked("belum diperiksa".into()),
+            extension: ExtensionStatus::Unchecked("unchecked".into()),
         }]
     );
 
@@ -159,13 +165,13 @@ fn imports_remote_library_categories_history_tracks_and_sources() -> Result<()> 
         vec![
             Category {
                 id: 1,
-                name: "Fiksi".into(),
+                name: "Fiction".into(),
                 order: 1,
                 flags: 2,
             },
             Category {
                 id: 2,
-                name: "Aksi".into(),
+                name: "Action".into(),
                 order: 2,
                 flags: 0,
             },
@@ -175,19 +181,19 @@ fn imports_remote_library_categories_history_tracks_and_sources() -> Result<()> 
     let series = &library.series[0];
     assert_eq!(series.path, None);
     assert_eq!(series.source.as_deref(), Some("123"));
-    assert_eq!(series.source_name, "KomikIndo");
+    assert_eq!(series.source_name, "ComicIndo");
     assert_eq!(series.url.as_deref(), Some("/manga/a"));
-    assert_eq!(series.title, "Judul A");
+    assert_eq!(series.title, "Title A");
     assert_eq!(series.author, "Art");
-    assert_eq!(series.description, "Deskripsi");
+    assert_eq!(series.description, "Description");
     assert!(series.favorite);
     assert_eq!(series.categories, vec![1, 2]);
-    assert_eq!(library.category_names(series), vec!["Fiksi", "Aksi"]);
+    assert_eq!(library.category_names(series), vec!["Fiction", "Action"]);
     assert_eq!(series.chapters.len(), 2);
 
     let a = &series.chapters[0];
     assert_eq!(a.url.as_deref(), Some("/a/1"));
-    assert_eq!(a.name, "Bab 1 Awal");
+    assert_eq!(a.name, "Chapter 1 Beginning");
     assert_eq!(a.path, None);
     assert_eq!(a.pages, 0);
     assert_eq!(a.page, 4);
@@ -198,7 +204,7 @@ fn imports_remote_library_categories_history_tracks_and_sources() -> Result<()> 
 
     let b = &series.chapters[1];
     assert_eq!(b.url.as_deref(), Some("/a/2"));
-    assert_eq!(b.name, "Bab 2");
+    assert_eq!(b.name, "Chapter 2");
     assert_eq!(b.path, None);
     assert_eq!(b.pages, 0);
     assert_eq!(b.page, 0);
@@ -213,7 +219,7 @@ fn imports_remote_library_categories_history_tracks_and_sources() -> Result<()> 
             sync_id: 7,
             remote_id: 22,
             library_id: 3,
-            title: "Judul Track".into(),
+            title: "Track Title".into(),
             remote_url: "https://track.example/u".into(),
             last_chapter_read: 2.5,
             total_chapters: 10,
@@ -259,16 +265,19 @@ fn import_same_file_twice_is_idempotent() -> Result<()> {
         1,
         &manga(&[
             field_int(1, 0),
-            field_bytes(2, b"/rusak"),
-            field_bytes(3, b"Seri Rusak"),
+            field_bytes(2, b"/broken"),
+            field_bytes(3, b"Broken Series"),
             field_int(17, 55),
-            field_bytes(16, &chapter("/rusak/1", "Bab Rusak", false, false, 0, 0)),
-            field_bytes(104, &history("/rusak/1", 10, 2)),
+            field_bytes(
+                16,
+                &chapter("/broken/1", "Broken Chapter", false, false, 0, 0),
+            ),
+            field_bytes(104, &history("/broken/1", 10, 2)),
             field_bytes(
                 18,
                 &TrackFixture {
                     sync_id: 3,
-                    title: "Track Rusak".into(),
+                    title: "Broken Track".into(),
                     ..Default::default()
                 }
                 .bytes(),
@@ -315,14 +324,14 @@ fn import_same_file_twice_is_idempotent() -> Result<()> {
 fn progress_payload(newer: bool) -> Vec<u8> {
     let track = TrackFixture {
         sync_id: 7,
-        title: if newer { "Track Baru" } else { "Track Lama" }.into(),
+        title: if newer { "New Track" } else { "Old Track" }.into(),
         last_chapter_read: if newer { 10.0 } else { 5.0 },
         ..Default::default()
     };
     let chapter = if newer {
-        chapter("/c", "Bab Baru", true, true, 5, 2000)
+        chapter("/c", "New Chapter", true, true, 5, 2000)
     } else {
-        chapter("/c", "Bab Lama", false, false, 2, 1000)
+        chapter("/c", "Old Chapter", false, false, 2, 1000)
     };
     let history = if newer {
         history("/c", 500, 70)
@@ -335,12 +344,12 @@ fn progress_payload(newer: bool) -> Vec<u8> {
         field_bytes(
             3,
             if newer {
-                b"Seri" as &[u8]
+                b"Series" as &[u8]
             } else {
-                b"Seri Lama"
+                b"Old Series"
             },
         ),
-        field_bytes(6, if newer { b"Deskripsi" } else { b"" }),
+        field_bytes(6, if newer { b"Description" } else { b"" }),
         field_int(17, 1),
         field_bytes(16, &chapter),
         field_bytes(104, &history),
@@ -350,9 +359,9 @@ fn progress_payload(newer: bool) -> Vec<u8> {
         fields.push(field_bool(100, false));
     }
     backup(&[
-        field_bytes(2, &category("Fiksi", 1, 5, 0)),
+        field_bytes(2, &category("Fiction", 1, 5, 0)),
         field_bytes(1, &manga(&fields)),
-        field_bytes(101, &source("KomikIndo", 123)),
+        field_bytes(101, &source("ComicIndo", 123)),
     ])
 }
 
@@ -369,7 +378,7 @@ fn older_backup_never_lowers_progress_or_tracks() -> Result<()> {
     let chapter_id = first.series[0].chapters[0].id;
     let track = first.series[0].trackers[0].clone();
     assert_eq!(first.series[0].chapters[0].page, 6);
-    assert_eq!(first.series[0].chapters[0].name, "Bab Baru");
+    assert_eq!(first.series[0].chapters[0].name, "New Chapter");
     assert!(first.series[0].favorite);
 
     let second = store.import_backup(&older)?;
@@ -378,11 +387,11 @@ fn older_backup_never_lowers_progress_or_tracks() -> Result<()> {
     let after = store.snapshot()?;
     let series = &after.series[0];
     assert_eq!(series.id, series_id);
-    assert_eq!(series.title, "Seri");
+    assert_eq!(series.title, "Series");
     assert_eq!(series.author, "");
-    assert_eq!(series.description, "Deskripsi");
+    assert_eq!(series.description, "Description");
     assert!(series.favorite);
-    assert_eq!(after.category_names(series), vec!["Fiksi"]);
+    assert_eq!(after.category_names(series), vec!["Fiction"]);
     let chapter = &series.chapters[0];
     assert_eq!(chapter.id, chapter_id);
     assert_eq!(chapter.page, 6);
@@ -391,7 +400,7 @@ fn older_backup_never_lowers_progress_or_tracks() -> Result<()> {
     assert_eq!(chapter.read_duration, 70);
     assert_eq!(chapter.added, 2000);
     assert_eq!(series.trackers[0], track);
-    assert_eq!(series.trackers[0].title, "Track Baru");
+    assert_eq!(series.trackers[0].title, "New Track");
     assert_eq!(series.trackers[0].last_chapter_read, 10.0);
 
     store.set_read(chapter_id, false)?;
@@ -407,20 +416,23 @@ fn older_backup_never_lowers_progress_or_tracks() -> Result<()> {
         &fixtures,
         "raise.tachibk",
         &backup(&[
-            field_bytes(2, &category("Fiksi", 1, 5, 0)),
+            field_bytes(2, &category("Fiction", 1, 5, 0)),
             field_bytes(
                 1,
                 &manga(&[
                     field_int(1, 123),
                     field_bytes(2, b"/m"),
-                    field_bytes(3, b"Seri"),
-                    field_bytes(16, &common::chapter("/c", "Bab Raise", false, false, 3, 0)),
+                    field_bytes(3, b"Series"),
+                    field_bytes(
+                        16,
+                        &common::chapter("/c", "Raised Chapter", false, false, 3, 0),
+                    ),
                     field_bytes(104, &history("/c", 600, 80)),
                     field_bytes(
                         18,
                         &TrackFixture {
                             sync_id: 7,
-                            title: "Track Naik".into(),
+                            title: "Higher Track".into(),
                             last_chapter_read: 20.0,
                             ..Default::default()
                         }
@@ -437,7 +449,7 @@ fn older_backup_never_lowers_progress_or_tracks() -> Result<()> {
     assert_eq!(chapter.page, 4);
     assert_eq!(chapter.last_read, 600);
     assert_eq!(chapter.read_duration, 80);
-    assert_eq!(raised.series[0].trackers[0].title, "Track Naik");
+    assert_eq!(raised.series[0].trackers[0].title, "Higher Track");
     assert_eq!(raised.series[0].trackers[0].last_chapter_read, 20.0);
 
     store.set_bookmark(chapter_id, false)?;
@@ -449,8 +461,11 @@ fn older_backup_never_lowers_progress_or_tracks() -> Result<()> {
             &manga(&[
                 field_int(1, 123),
                 field_bytes(2, b"/m"),
-                field_bytes(3, b"Seri"),
-                field_bytes(16, &common::chapter("/c", "Bab Tanda", true, true, 1, 0)),
+                field_bytes(3, b"Series"),
+                field_bytes(
+                    16,
+                    &common::chapter("/c", "Flagged Chapter", true, true, 1, 0),
+                ),
                 field_bytes(104, &history("/c", 700, 90)),
             ]),
         )]),
@@ -481,7 +496,7 @@ fn older_backup_never_lowers_progress_or_tracks() -> Result<()> {
             &manga(&[
                 field_int(1, 123),
                 field_bytes(2, b"/m"),
-                field_bytes(3, b"Seri"),
+                field_bytes(3, b"Series"),
             ]),
         )]),
     )?;
@@ -501,15 +516,15 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
         &fixtures,
         "a.tachibk",
         &backup(&[
-            field_bytes(2, &category("Fiksi", 1, 1, 0)),
+            field_bytes(2, &category("Fiction", 1, 1, 0)),
             field_bytes(
                 1,
                 &manga(&[
                     field_int(1, 123),
                     field_bytes(2, b"/m"),
-                    field_bytes(3, b"Baru"),
-                    field_bytes(5, b"Penulis A"),
-                    field_bytes(6, b"Deskripsi A"),
+                    field_bytes(3, b"New"),
+                    field_bytes(5, b"Author A"),
+                    field_bytes(6, b"Description A"),
                     field_int(17, 1),
                 ]),
             ),
@@ -521,15 +536,15 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
         &fixtures,
         "b.tachibk",
         &backup(&[
-            field_bytes(2, &category("Aksi", 2, 2, 0)),
+            field_bytes(2, &category("Action", 2, 2, 0)),
             field_bytes(
                 1,
                 &manga(&[
                     field_int(1, 123),
                     field_bytes(2, b"/m"),
-                    field_bytes(3, b"Lama"),
-                    field_bytes(5, b"Penulis B"),
-                    field_bytes(6, b"Deskripsi B"),
+                    field_bytes(3, b"Old"),
+                    field_bytes(5, b"Author B"),
+                    field_bytes(6, b"Description B"),
                     field_int(17, 2),
                     field_bool(100, false),
                 ]),
@@ -543,11 +558,11 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
     assert!(report_b.failures.is_empty());
     let library = store.snapshot()?;
     let series = &library.series[0];
-    assert_eq!(series.title, "Baru");
-    assert_eq!(series.author, "Penulis A");
-    assert_eq!(series.description, "Deskripsi A");
+    assert_eq!(series.title, "New");
+    assert_eq!(series.author, "Author A");
+    assert_eq!(series.description, "Description A");
     assert!(series.favorite);
-    assert_eq!(library.category_names(series), vec!["Aksi"]);
+    assert_eq!(library.category_names(series), vec!["Action"]);
     assert_eq!(series.categories, vec![2]);
 
     let fill_a_path = fixture(
@@ -558,7 +573,7 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
             &manga(&[
                 field_int(1, 123),
                 field_bytes(2, b"/fill"),
-                field_bytes(3, b"Judul Awal"),
+                field_bytes(3, b"Initial Title"),
             ]),
         )]),
     )?;
@@ -571,8 +586,8 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
             &manga(&[
                 field_int(1, 123),
                 field_bytes(2, b"/fill"),
-                field_bytes(5, b"Penulis Diisi"),
-                field_bytes(6, b"Diisi"),
+                field_bytes(5, b"Filled Author"),
+                field_bytes(6, b"Filled"),
             ]),
         )]),
     )?;
@@ -583,21 +598,21 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
         .iter()
         .find(|s| s.url.as_deref() == Some("/fill"))
         .unwrap();
-    assert_eq!(fill.title, "Judul Awal");
-    assert_eq!(fill.author, "Penulis Diisi");
-    assert_eq!(fill.description, "Diisi");
+    assert_eq!(fill.title, "Initial Title");
+    assert_eq!(fill.author, "Filled Author");
+    assert_eq!(fill.description, "Filled");
 
     let c = vec![
         field_int(1, 123),
         field_bytes(2, b"/m"),
-        field_bytes(3, b"Judul C"),
+        field_bytes(3, b"Title C"),
         field_int(17, 99),
     ];
     let c_path = fixture(
         &fixtures,
         "c.tachibk",
         &backup(&[
-            field_bytes(2, &category("Fiksi", 1, 1, 0)),
+            field_bytes(2, &category("Fiction", 1, 1, 0)),
             field_bytes(1, &manga(&c)),
         ]),
     )?;
@@ -607,24 +622,24 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
         report_c.failures,
         vec![FailureGroup {
             entity: Entity::CategoryAssignment,
-            reason: "Kategori tidak ditemukan",
+            reason: "Category not found",
             count: 1,
-            examples: vec!["Judul C".into()],
+            examples: vec!["Title C".into()],
         }]
     );
     let after_c = store.snapshot()?;
-    assert_eq!(after_c.category_names(&after_c.series[0]), vec!["Aksi"]);
+    assert_eq!(after_c.category_names(&after_c.series[0]), vec!["Action"]);
 
     let d = vec![
         field_int(1, 123),
         field_bytes(2, b"/m"),
-        field_bytes(3, b"Judul D"),
+        field_bytes(3, b"Title D"),
     ];
     let d_path = fixture(
         &fixtures,
         "d.tachibk",
         &backup(&[
-            field_bytes(2, &category("Fiksi", 1, 1, 0)),
+            field_bytes(2, &category("Fiction", 1, 1, 0)),
             field_bytes(1, &manga(&d)),
         ]),
     )?;
@@ -632,14 +647,14 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
     assert!(report_d.failures.is_empty());
     assert_eq!(report_d.categories.failed, 0);
     let after_d = store.snapshot()?;
-    assert_eq!(after_d.category_names(&after_d.series[0]), vec!["Aksi"]);
+    assert_eq!(after_d.category_names(&after_d.series[0]), vec!["Action"]);
 
     let category_count = after_d.categories.len();
     let ids: Vec<_> = after_d.categories.iter().map(|c| c.id).collect();
     let e = vec![
         field_int(1, 123),
         field_bytes(2, b"/m"),
-        field_bytes(3, b"Judul E"),
+        field_bytes(3, b"Title E"),
         field_int(17, 99),
     ];
     let e_path = fixture(
@@ -658,7 +673,7 @@ fn existing_series_keeps_metadata_and_replaces_categories_when_resolved() -> Res
         after_e.categories.iter().map(|c| c.id).collect::<Vec<_>>(),
         ids
     );
-    assert_eq!(after_e.category_names(&after_e.series[0]), vec!["Aksi"]);
+    assert_eq!(after_e.category_names(&after_e.series[0]), vec!["Action"]);
     Ok(())
 }
 
@@ -673,16 +688,22 @@ fn reports_exact_failures_grouped() -> Result<()> {
         &manga(&[
             field_int(1, 0),
             field_bytes(2, b"/invalid"),
-            field_bytes(3, b"Rusak"),
+            field_bytes(3, b"Broken"),
             field_int(17, 55),
-            field_bytes(16, &chapter("/rusak/1", "Bab Rusak 1", false, false, 0, 0)),
-            field_bytes(16, &chapter("/rusak/2", "Bab Rusak 2", false, false, 0, 0)),
-            field_bytes(104, &history("/rusak/1", 100, 10)),
+            field_bytes(
+                16,
+                &chapter("/broken/1", "Broken Chapter 1", false, false, 0, 0),
+            ),
+            field_bytes(
+                16,
+                &chapter("/broken/2", "Broken Chapter 2", false, false, 0, 0),
+            ),
+            field_bytes(104, &history("/broken/1", 100, 10)),
             field_bytes(
                 18,
                 &TrackFixture {
                     sync_id: 3,
-                    title: "Track Rusak".into(),
+                    title: "Broken Track".into(),
                     ..Default::default()
                 }
                 .bytes(),
@@ -695,14 +716,14 @@ fn reports_exact_failures_grouped() -> Result<()> {
             field_int(1, 123),
             field_bytes(2, b"/valid"),
             field_bytes(3, b"Valid"),
-            field_bytes(16, &chapter("", "Tanpa URL", false, false, 0, 0)),
-            field_bytes(16, &chapter("   ", "Spasi", false, false, 0, 0)),
+            field_bytes(16, &chapter("", "No URL", false, false, 0, 0)),
+            field_bytes(16, &chapter("   ", "Space", false, false, 0, 0)),
             field_bytes(104, &history("/missing", 100, 10)),
             field_bytes(
                 18,
                 &TrackFixture {
                     sync_id: 0,
-                    title: "Tanpa Sinkron".into(),
+                    title: "No Sync".into(),
                     ..Default::default()
                 }
                 .bytes(),
@@ -713,8 +734,8 @@ fn reports_exact_failures_grouped() -> Result<()> {
         1,
         &manga(&[
             field_int(1, 123),
-            field_bytes(2, b"/tujuh"),
-            field_bytes(3, b"Seri Tujuh"),
+            field_bytes(2, b"/seven"),
+            field_bytes(3, b"Series Seven"),
             field_int(17, 7),
             field_int(17, 7),
         ]),
@@ -723,14 +744,14 @@ fn reports_exact_failures_grouped() -> Result<()> {
         1,
         &manga(&[
             field_int(1, 123),
-            field_bytes(2, b"/delapan"),
-            field_bytes(3, b"Seri Delapan"),
+            field_bytes(2, b"/eight"),
+            field_bytes(3, b"Series Eight"),
             field_int(17, 8),
         ]),
     );
     let payload = backup(&[
         field_bytes(2, &category("", 0, 0, 0)),
-        field_bytes(2, &category("Fiksi", 1, 1, 0)),
+        field_bytes(2, &category("Fiction", 1, 1, 0)),
         invalid,
         valid,
         seven,
@@ -759,57 +780,57 @@ fn reports_exact_failures_grouped() -> Result<()> {
         vec![
             FailureGroup {
                 entity: Entity::Category,
-                reason: "Kategori tanpa nama",
+                reason: "Category without a name",
                 count: 1,
-                examples: vec!["<tanpa nama>".into()],
+                examples: vec!["<no name>".into()],
             },
             FailureGroup {
                 entity: Entity::Series,
-                reason: "Seri tanpa URL atau sumber",
+                reason: "Series without URL or source",
                 count: 1,
-                examples: vec!["Rusak".into()],
+                examples: vec!["Broken".into()],
             },
             FailureGroup {
                 entity: Entity::Chapter,
-                reason: "Seri dilewati",
+                reason: "Series skipped",
                 count: 2,
-                examples: vec!["Bab Rusak 1".into(), "Bab Rusak 2".into()],
+                examples: vec!["Broken Chapter 1".into(), "Broken Chapter 2".into()],
             },
             FailureGroup {
                 entity: Entity::History,
-                reason: "Seri dilewati",
+                reason: "Series skipped",
                 count: 1,
-                examples: vec!["/rusak/1".into()],
+                examples: vec!["/broken/1".into()],
             },
             FailureGroup {
                 entity: Entity::Tracker,
-                reason: "Seri dilewati",
+                reason: "Series skipped",
                 count: 1,
-                examples: vec!["Track Rusak".into()],
+                examples: vec!["Broken Track".into()],
             },
             FailureGroup {
                 entity: Entity::Chapter,
-                reason: "Bab tanpa URL",
+                reason: "Chapter without URL",
                 count: 2,
-                examples: vec!["Tanpa URL".into(), "Spasi".into()],
+                examples: vec!["No URL".into(), "Space".into()],
             },
             FailureGroup {
                 entity: Entity::History,
-                reason: "Bab tidak ditemukan",
+                reason: "Chapter not found",
                 count: 1,
                 examples: vec!["/missing".into()],
             },
             FailureGroup {
                 entity: Entity::Tracker,
-                reason: "Tautan pelacak tanpa ID",
+                reason: "Tracker link without an ID",
                 count: 1,
-                examples: vec!["Tanpa Sinkron".into()],
+                examples: vec!["No Sync".into()],
             },
             FailureGroup {
                 entity: Entity::CategoryAssignment,
-                reason: "Kategori tidak ditemukan",
+                reason: "Category not found",
                 count: 2,
-                examples: vec!["Seri Tujuh".into(), "Seri Delapan".into()],
+                examples: vec!["Series Seven".into(), "Series Eight".into()],
             },
         ]
     );
@@ -831,7 +852,7 @@ fn reports_exact_failures_grouped() -> Result<()> {
 
     let library = store.snapshot()?;
     assert_eq!(library.series.len(), 3);
-    assert!(library.series.iter().all(|s| s.title != "Rusak"));
+    assert!(library.series.iter().all(|s| s.title != "Broken"));
     assert!(library.series.iter().all(|s| s.chapters.is_empty()));
     Ok(())
 }
@@ -853,14 +874,14 @@ fn malformed_backup_rolls_back_everything() -> Result<()> {
     let no_manga = fixture(
         &fixtures,
         "no-manga.tachibk",
-        &backup(&[field_bytes(2, &category("Fiksi", 1, 1, 0))]),
+        &backup(&[field_bytes(2, &category("Fiction", 1, 1, 0))]),
     )?;
 
     assert!(store.import_backup(&truncated).is_err());
     let error = store.import_backup(&json).unwrap_err().to_string();
-    assert!(error.contains("bukan cadangan Mihon"), "{error}");
+    assert!(error.contains("not a Mihon backup"), "{error}");
     let error = store.import_backup(&no_manga).unwrap_err().to_string();
-    assert!(error.contains("Cadangan tidak berisi pustaka"), "{error}");
+    assert!(error.contains("Backup contains no library"), "{error}");
 
     assert_eq!(store.snapshot()?, before);
     assert_eq!(row_counts(&home)?, rows);
@@ -881,7 +902,7 @@ fn remote_chapters_reject_progress_but_allow_flags() -> Result<()> {
                 field_int(1, 123),
                 field_bytes(2, b"/m"),
                 field_bytes(3, b"Remote"),
-                field_bytes(16, &chapter("/c", "Bab Remote", false, false, 2, 2000)),
+                field_bytes(16, &chapter("/c", "Remote Chapter", false, false, 2, 2000)),
                 field_bytes(104, &history("/c", 500, 70)),
             ]),
         )]),
@@ -895,7 +916,7 @@ fn remote_chapters_reject_progress_but_allow_flags() -> Result<()> {
     assert_eq!(chapter.last_read, 500);
     assert_eq!(chapter.read_duration, 70);
 
-    let local_book = tmp.path().join("Lokal");
+    let local_book = tmp.path().join("Local");
     pages(&local_book)?;
     store.import(&local_book)?;
     let with_local = store.snapshot()?;
@@ -921,7 +942,10 @@ fn remote_chapters_reject_progress_but_allow_flags() -> Result<()> {
         .update_progress(remote_chapter, 1)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("Bab belum tersedia secara lokal"), "{error}");
+    assert!(
+        error.contains("Chapter is not available locally"),
+        "{error}"
+    );
     let unchanged = store.snapshot()?;
     let chapter = &unchanged.series[0].chapters[0];
     assert_eq!(chapter.page, 3);
@@ -977,16 +1001,16 @@ fn backup_files(home: &Path) -> Vec<PathBuf> {
 fn import_after_migration_never_touches_json() -> Result<()> {
     let tmp = tempdir()?;
     let home = tmp.path().join("home");
-    let book = tmp.path().join("Lama");
+    let book = tmp.path().join("Old");
     pages(&book)?;
     let canonical = fs::canonicalize(&book)?;
     fs::create_dir_all(&home)?;
     let legacy = serde_json::json!({
         "series": [{
-            "id": 1, "title": "Lokal", "author": "", "description": "",
-            "favorite": false, "category": "Fiksi", "path": canonical,
+            "id": 1, "title": "Local", "author": "", "description": "",
+            "favorite": false, "category": "Fiction", "path": canonical,
             "chapters": [{
-                "id": 2, "name": "Lama", "pages": 2, "page": 1, "read": false,
+                "id": 2, "name": "Old", "pages": 2, "page": 1, "read": false,
                 "bookmark": true, "last_read": 50, "added": 40, "path": canonical
             }]
         }],
@@ -1012,16 +1036,16 @@ fn import_after_migration_never_touches_json() -> Result<()> {
 
     let library = store.snapshot()?;
     let local = library.series.iter().find(|s| s.id == 1).unwrap();
-    assert_eq!(local.title, "Lokal");
+    assert_eq!(local.title, "Local");
     assert_eq!(local.path, Some(canonical));
-    assert_eq!(library.category_names(local), vec!["Fiksi"]);
+    assert_eq!(library.category_names(local), vec!["Fiction"]);
     assert_eq!(local.chapters[0].id, 2);
     assert_eq!(local.chapters[0].pages, 2);
     assert_eq!(local.chapters[0].page, 1);
     let remote = library
         .series
         .iter()
-        .find(|s| s.title == "Judul A")
+        .find(|s| s.title == "Title A")
         .unwrap();
     assert_eq!(remote.source.as_deref(), Some("123"));
     assert_eq!(remote.url.as_deref(), Some("/manga/a"));

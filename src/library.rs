@@ -110,13 +110,13 @@ pub enum Entity {
 impl Entity {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Series => "Seri",
-            Self::Chapter => "Bab",
-            Self::Category => "Kategori",
-            Self::CategoryAssignment => "Penugasan kategori",
-            Self::Tracker => "Tautan pelacak",
-            Self::History => "Riwayat",
-            Self::Other => "Lainnya",
+            Self::Series => "Series",
+            Self::Chapter => "Chapter",
+            Self::Category => "Category",
+            Self::CategoryAssignment => "Category assignment",
+            Self::Tracker => "Tracker",
+            Self::History => "History",
+            Self::Other => "Other",
         }
     }
 }
@@ -198,7 +198,7 @@ impl Store {
 
     pub fn import_collection(&self, path: &Path) -> Result<Report> {
         let paths = scan::collection(path)?;
-        ensure!(!paths.is_empty(), "Folder koleksi kosong");
+        ensure!(!paths.is_empty(), "Collection folder is empty");
         self.scan_all(paths.into_iter().map(|p| (None, p)))
     }
 

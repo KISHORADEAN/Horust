@@ -1,21 +1,21 @@
-# Uji APK lokal
+# Local APK test
 
-Ekstensi Android uji ini menyediakan satu seri sintetis dan tiga gambar dari server HTTP milik tes di `127.0.0.1:14601`. Seluruh data Suwayomi berada di folder sementara. Jangan gunakan APK dari luar untuk tes ini. Stub HttpSource hanya dipakai saat kompilasi.
+This test Android extension provides one synthetic series and three images from the test's HTTP server at `127.0.0.1:14601`. All Suwayomi data lives in a temporary folder. Do not use an APK from outside for this test. The stub HttpSource is only used at compile time.
 
-Dari root proyek di macOS atau Linux, gunakan jalur absolut ke paket Suwayomi v2.4.2373 dan alat build berikut. Pengujian di macOS memakai Eclipse ECJ 3.42.0, android.jar 4.1.1.4 dan AAPT2 8.5.2-11315950.
+From the project root on macOS or Linux, use absolute paths to the Suwayomi v2.4.2373 package and the build tools below. The macOS test uses Eclipse ECJ 3.42.0, android.jar 4.1.1.4, and AAPT2 8.5.2-11315950.
 
 ```sh
-export SUWAYOMI="/lokasi/paket-yang-diekstrak"
-export ECJ="/lokasi/ecj.jar"
-export ANDROID_JAR="/lokasi/android.jar"
-export AAPT2="/lokasi/aapt2"
+export SUWAYOMI="/path/to/extracted/package"
+export ECJ="/path/to/ecj.jar"
+export ANDROID_JAR="/path/to/android.jar"
+export AAPT2="/path/to/aapt2"
 sh tests/android-fixture/build.sh
 export HORUST_TEST_APK="$PWD/target/android-fixture/demo.apk"
-export HORUST_TEST_ARCHIVE="/lokasi/arsip-resmi-suwayomi.tar.gz"
+export HORUST_TEST_ARCHIVE="/path/to/suwayomi-archive.tar.gz"
 cargo test --locked --test suwayomi --test repository -- --include-ignored
 ```
 
-Tes memverifikasi pemasangan server, pemasangan APK, pencarian, pengunduhan, pembacaan offline, pemulihan sesi lokal, progres yang tersimpan dan pelepasan APK. Tes rutin `cargo test --locked` hanya memakai server tiruan dan tidak memerlukan perangkat Android atau Java.
+The test verifies server installation, APK installation, search, download, offline reading, local session recovery, saved progress, and APK removal. The regular `cargo test --locked` run only uses a mock server and does not require an Android device or Java.
 
 
-Skrip membangun dua APK dari sumber yang sama, `demo.apk` versi 1.4.1 dan `update.apk` versi 1.4.2. Tes repositori membuat indeks sementara di loopback, menguji konfirmasi terhadap perubahan sumber, memasang dan memperbarui paket, lalu memeriksa penyimpanan repositori setelah server dimulai ulang. Tes ini juga memeriksa bahwa penghapusan repositori mempertahankan paket terpasang.
+The script builds two APKs from the same source, `demo.apk` version 1.4.1 and `update.apk` version 1.4.2. The repository test creates a temporary index on loopback, tests confirmation when the source changes, installs and updates packages, then checks repository storage after the server restarts. The test also checks that removing a repository keeps installed packages.
