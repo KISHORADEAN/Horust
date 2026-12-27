@@ -201,10 +201,6 @@ fn zip_acquisition_imports_as_readable_chapter() {
     )
     .unwrap();
     let path = download(&entries[0], None, &home.path().join("downloads")).unwrap();
-    println!("DEBUG HOME: {:?}", home.path());
-    for entry in std::fs::read_dir(home.path()).unwrap() {
-        println!("DEBUG ENTRY: {:?}", entry.unwrap().file_name());
-    }
     assert!(
         !server
             .join()
