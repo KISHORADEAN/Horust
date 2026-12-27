@@ -68,9 +68,11 @@ fn desktop_navigation_persists_progress_and_observes_another_client() {
     frame(&ctx, &mut app, press(Key::Escape));
     assert!(app.reader.is_none());
     store.update_progress(c.id, 2).unwrap();
+    assert!(store.revision().unwrap() > app.revision);
     app.last_check = Instant::now() - Duration::from_secs(2);
     frame(&ctx, &mut app, vec![]);
     assert_eq!(app.data.series[0].chapters[0].page, 2);
+    assert_eq!(app.revision, store.revision().unwrap());
     for (tab, _, _) in TABS {
         app.go(tab);
         frame(&ctx, &mut app, vec![]);
@@ -423,4 +425,372 @@ fn repository_package_click_requires_confirmation_and_cancel_keeps_selection() {
     click(&mut app, "Pasang");
     click(&mut app, "Batal");
     click(&mut app, "Pasang");
+}
+
+fn render(ctx: &Context, app: &mut AppState, events: Vec<Event>) -> FullOutput {
+    ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 900.))),
+            events,
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    )
+}
+
+fn visible_texts(output: &FullOutput) -> Vec<&str> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text)
+                if shape
+                    .clip_rect
+                    .contains(text.visual_bounding_rect().center()) =>
+            {
+                Some(text.galley.text())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_text(output: &FullOutput, needle: &str) -> bool {
+    visible_texts(output)
+        .iter()
+        .any(|text| text.contains(needle))
+}
+
+fn find_text(output: &FullOutput, name: &str) -> Option<Pos2> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            Shape::Text(text)
+                if text.galley.text() == name
+                    && shape
+                        .clip_rect
+                        .contains(text.visual_bounding_rect().center()) =>
+            {
+                Some(text.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+        .next_back()
+}
+
+fn click_text(ctx: &Context, app: &mut AppState, name: &str) {
+    let output = render(ctx, app, vec![]);
+    let pos = find_text(&output, name).unwrap_or_else(|| panic!("{name} not visible"));
+    for pressed in [true, false] {
+        render(
+            ctx,
+            app,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+    }
+}
+
+fn wait_idle(ctx: &Context, app: &mut AppState) {
+    for _ in 0..400 {
+        render(ctx, app, vec![]);
+        if app.work.is_none() && !app.is_importing() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("background job never finished");
+}
+
+fn make_book(dir: &std::path::Path) -> PathBuf {
+    let book = dir.join("Jalur Senja");
+    fs::create_dir(&book).unwrap();
+    for page in 1..=2 {
+        image::RgbImage::new(15, 25)
+            .save(book.join(format!("{page}.png")))
+            .unwrap();
+    }
+    book
+}
+
+#[test]
+fn import_job_blocks_reader_and_mutating_controls_until_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = dir.path().join("Jalur Senja");
+    for title in ["Bab 1", "Bab 2"] {
+        let chapter_dir = book.join(title);
+        fs::create_dir_all(&chapter_dir).unwrap();
+        for page in 1..=2 {
+            image::RgbImage::new(15, 25)
+                .save(chapter_dir.join(format!("{page}.png")))
+                .unwrap();
+        }
+    }
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book).unwrap();
+    let chapters = store.snapshot().unwrap().series[0].chapters.clone();
+    store.set_read(chapters[0].id, true).unwrap();
+    store.update_progress(chapters[1].id, 1).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    render(&ctx, &mut app, vec![]);
+    let series = app.data.series[0].clone();
+    let chapter = series.chapters[1].clone();
+
+    let (release, blocked) = mpsc::channel::<()>();
+    assert!(app.launch_import(&ctx, move |_| {
+        blocked.recv().unwrap();
+        Ok(Completed::Backup(BackupReport::default()))
+    }));
+    assert!(app.is_importing());
+    assert!(app.work.is_some());
+
+    app.open_chapter(&series, &chapter);
+    assert!(app.reader.is_none());
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Impor sedang berjalan. Baca setelah selesai.")
+    );
+
+    app.details(&series);
+    let before = store.snapshot().unwrap();
+    let revision = before.revision;
+    click_text(&ctx, &mut app, "Selesai");
+    assert_eq!(store.snapshot().unwrap().revision, revision);
+    click_text(&ctx, &mut app, "Penanda");
+    assert_eq!(store.snapshot().unwrap().revision, revision);
+    click_text(&ctx, &mut app, "Favorit");
+    assert_eq!(store.snapshot().unwrap().revision, revision);
+    click_text(&ctx, &mut app, "Lanjut baca");
+    assert!(app.reader.is_none());
+    assert_eq!(store.snapshot().unwrap().revision, revision);
+
+    app.go(Tab::Shelf);
+    click_text(&ctx, &mut app, "Lanjutkan");
+    assert!(app.reader.is_none());
+    let after_attempts = store.snapshot().unwrap();
+    assert_eq!(after_attempts.revision, revision);
+    assert_eq!(after_attempts.series, before.series);
+
+    release.send(()).unwrap();
+    wait_idle(&ctx, &mut app);
+    assert!(!app.is_importing());
+    assert_eq!(app.report, Some(BackupReport::default()));
+    assert!(app.message.as_ref().unwrap().0.contains("Cadangan diimpor"));
+    app.open_chapter(&series, &chapter);
+    assert!(app.reader.is_some());
+
+    assert!(!app.launch_import(&ctx, |_| Ok(Completed::Backup(BackupReport::default()))));
+    assert!(!app.is_importing());
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Tutup pembaca sebelum mengimpor cadangan.")
+    );
+
+    frame(&ctx, &mut app, press(Key::Escape));
+    assert!(app.reader.is_none());
+    let (release, blocked) = mpsc::channel::<()>();
+    assert!(app.launch(&ctx, move |_| {
+        blocked.recv().unwrap();
+        Ok(Completed::Library(Report::default()))
+    }));
+    assert!(!app.launch_import(&ctx, |_| Ok(Completed::Backup(BackupReport::default()))));
+    assert!(!app.is_importing());
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Tunggu proses sebelumnya selesai.")
+    );
+    release.send(()).unwrap();
+    wait_idle(&ctx, &mut app);
+}
+
+#[test]
+fn import_error_keeps_previous_report_and_clears_mark() {
+    use horust::{BackupReport, EntityCounts};
+    let dir = tempfile::tempdir().unwrap();
+    let book = make_book(dir.path());
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    let previous = BackupReport {
+        series: EntityCounts {
+            imported: 9,
+            merged: 1,
+            failed: 0,
+        },
+        ..Default::default()
+    };
+    app.report = Some(previous.clone());
+
+    assert!(app.launch_import(&ctx, |_| Err(anyhow::anyhow!("rusak"))));
+    wait_idle(&ctx, &mut app);
+    assert!(app.message.as_ref().unwrap().0.contains("rusak"));
+    assert!(!app.is_importing());
+    assert_eq!(app.report, Some(previous.clone()));
+
+    assert!(app.launch_import(&ctx, |_| panic!("boom")));
+    wait_idle(&ctx, &mut app);
+    assert!(
+        app.message
+            .as_ref()
+            .unwrap()
+            .0
+            .contains("Pekerjaan latar berhenti.")
+    );
+    assert!(!app.is_importing());
+    assert_eq!(app.report, Some(previous));
+
+    let series = app.data.series[0].clone();
+    app.open_chapter(&series, &series.chapters[0]);
+    assert!(app.reader.is_some());
+}
+
+#[test]
+fn backup_panel_shows_report_and_dismisses() {
+    use horust::{BackupReport, Entity, EntityCounts, ExtensionStatus, FailureGroup, SourceReport};
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store, home).unwrap().inner;
+    app.report = Some(BackupReport {
+        series: EntityCounts {
+            imported: 2,
+            merged: 1,
+            failed: 0,
+        },
+        chapters: EntityCounts {
+            imported: 3,
+            merged: 4,
+            failed: 1,
+        },
+        categories: EntityCounts {
+            imported: 1,
+            merged: 1,
+            failed: 1,
+        },
+        tracks: EntityCounts {
+            imported: 1,
+            merged: 0,
+            failed: 0,
+        },
+        history: EntityCounts {
+            imported: 0,
+            merged: 2,
+            failed: 0,
+        },
+        failures: vec![FailureGroup {
+            entity: Entity::Chapter,
+            reason: "Bab tanpa URL",
+            count: 1,
+            examples: vec!["Contoh".into()],
+        }],
+        sources: vec![
+            SourceReport {
+                id: "123".into(),
+                name: "Terpasang".into(),
+                series: 4,
+                extension: ExtensionStatus::Installed,
+            },
+            SourceReport {
+                id: "456".into(),
+                name: "KomikIndo".into(),
+                series: 2,
+                extension: ExtensionStatus::Missing {
+                    name: Some("KomikIndo".into()),
+                    package: Some("pkg".into()),
+                },
+            },
+            SourceReport {
+                id: "789".into(),
+                name: "Belum".into(),
+                series: 1,
+                extension: ExtensionStatus::Unchecked("Suwayomi belum terhubung".into()),
+            },
+        ],
+    });
+    app.go(Tab::Settings);
+    let output = render(&ctx, &mut app, vec![]);
+    for needle in [
+        "Laporan impor",
+        "Seri: Baru: 2  Digabung: 1  Dilewati: 0",
+        "Bab: Baru: 3  Digabung: 4  Dilewati: 1",
+        "Kategori: Baru: 1  Digabung: 1  Dilewati: 1",
+        "Tautan pelacak: Baru: 1  Digabung: 0  Dilewati: 0",
+        "Riwayat: Baru: 0  Digabung: 2  Dilewati: 0",
+        "Catatan dilewati",
+        "1× Bab: Bab tanpa URL — Contoh",
+        "Sumber tanpa ekstensi terpasang",
+        "KomikIndo (456) — 2 seri — tidak ditemukan ekstensi terpasang — paket pkg",
+        "Belum diperiksa",
+        "Belum (789) — 1 seri — belum diperiksa: Suwayomi belum terhubung",
+        "Ekstensi terpasang",
+        "Terpasang (123) — 4 seri",
+    ] {
+        assert!(has_text(&output, needle), "missing {needle}");
+    }
+    let installed: Vec<_> = visible_texts(&output)
+        .into_iter()
+        .filter(|text| text.contains("Terpasang"))
+        .collect();
+    assert_eq!(installed, vec!["Terpasang (123) — 4 seri"]);
+
+    click_text(&ctx, &mut app, "Tutup laporan");
+    assert!(app.report.is_none());
+}
+
+#[test]
+fn settings_offers_mihon_backup_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = make_book(dir.path());
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    app.go(Tab::Settings);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Impor cadangan Mihon"));
+    assert!(has_text(
+        &output,
+        "Pilih berkas .tachibk atau .proto.gz hasil ekspor Mihon."
+    ));
+    assert!(app.import_ready());
+
+    let (release, blocked) = mpsc::channel::<()>();
+    assert!(app.launch(&ctx, move |_| {
+        blocked.recv().unwrap();
+        Ok(Completed::Library(Report::default()))
+    }));
+    assert!(!app.import_ready());
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Impor cadangan Mihon"));
+    release.send(()).unwrap();
+    wait_idle(&ctx, &mut app);
+    assert!(app.import_ready());
+
+    let series = app.data.series[0].clone();
+    app.open_chapter(&series, &series.chapters[0]);
+    assert!(app.reader.is_some());
+    assert!(!app.import_ready());
 }

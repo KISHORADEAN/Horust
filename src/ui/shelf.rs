@@ -215,7 +215,9 @@ impl AppState {
                             FontId::proportional(13.),
                             dim(ui),
                         );
-                        if res.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        if res.on_hover_cursor(CursorIcon::PointingHand).clicked()
+                            && !self.is_importing()
+                        {
                             self.open_chapter(s, c);
                         }
                     }
@@ -319,7 +321,10 @@ impl AppState {
                                 );
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.add(primary("Lanjutkan")).clicked() {
+                                if ui
+                                    .add_enabled(!self.is_importing(), primary("Lanjutkan"))
+                                    .clicked()
+                                {
                                     self.open_chapter(s, c);
                                 }
                             });
@@ -418,6 +423,7 @@ impl AppState {
     }
 
     pub(super) fn show_detail(&mut self, ui: &mut Ui, s: &Series) {
+        let ready = !self.is_importing();
         ui.horizontal(|ui| {
             if ui.button("‹  Kembali").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                 self.detail = None;
@@ -428,17 +434,20 @@ impl AppState {
                         self.confirm = false;
                     }
                     if ui
-                        .button("Keluarkan dari pustaka")
+                        .add_enabled(ready, Button::new("Keluarkan dari pustaka"))
                         .on_hover_text("File asli tetap ada")
                         .clicked()
                     {
                         self.change(self.store.remove(s.id));
                         self.detail = None;
                     }
-                } else if ui.button("Keluarkan…").clicked() {
+                } else if ui.add_enabled(ready, Button::new("Keluarkan…")).clicked() {
                     self.confirm = true;
                 }
-                if ui.selectable_label(s.favorite, "Favorit").clicked() {
+                if ui
+                    .add_enabled(ready, Button::new("Favorit").selected(s.favorite))
+                    .clicked()
+                {
                     self.change(self.store.set_favorite(s.id, !s.favorite));
                 }
             });
@@ -464,22 +473,29 @@ impl AppState {
                     short(ui, &s.description, 14., dim(ui));
                 }
                 ui.horizontal(|ui| {
-                    ui.add(
+                    ui.add_enabled(
+                        ready,
                         TextEdit::singleline(&mut self.edit)
                             .hint_text("Nama kategori")
                             .desired_width(180.),
                     );
-                    if ui.button("Simpan kategori").clicked() {
+                    if ui
+                        .add_enabled(ready, Button::new("Simpan kategori"))
+                        .clicked()
+                    {
                         self.change(self.store.set_category(s.id, &self.edit));
                     }
                 });
                 if let Some(c) = next(s)
                     && ui
-                        .add(primary(if last(s) > 0 {
-                            "Lanjut baca"
-                        } else {
-                            "Mulai baca"
-                        }))
+                        .add_enabled(
+                            ready,
+                            primary(if last(s) > 0 {
+                                "Lanjut baca"
+                            } else {
+                                "Mulai baca"
+                            }),
+                        )
                         .clicked()
                 {
                     self.open_chapter(s, c);
@@ -522,36 +538,46 @@ impl AppState {
                     ui.push_id(c.id, |ui| {
                         ui.horizontal(|ui| {
                             let width = ui.available_width();
-                            if ui
-                                .add_sized(
-                                    [width - 316., 42.],
-                                    Button::new(&c.name).truncate().frame(false),
-                                )
-                                .on_hover_text(&c.name)
-                                .clicked()
-                            {
+                            let open = ui
+                                .add_enabled_ui(ready, |ui| {
+                                    ui.add_sized(
+                                        [width - 316., 42.],
+                                        Button::new(&c.name).truncate().frame(false),
+                                    )
+                                })
+                                .inner
+                                .on_hover_text(&c.name);
+                            if open.clicked() {
                                 self.open_chapter(s, c);
                             }
                             ui.allocate_ui(vec2(92., 42.), |ui| {
                                 note(ui, format!("{} / {} hlm", c.page, c.pages));
                             });
-                            if ui
-                                .add_sized(
-                                    [92., 38.],
-                                    Button::new(if c.read { "Selesai" } else { "Belum" })
-                                        .selected(c.read),
-                                )
+                            let toggle = ui
+                                .add_enabled_ui(ready, |ui| {
+                                    ui.add_sized(
+                                        [92., 38.],
+                                        Button::new(if c.read { "Selesai" } else { "Belum" })
+                                            .selected(c.read),
+                                    )
+                                })
+                                .inner
                                 .on_hover_text(if c.read {
                                     "Atur ulang progres"
                                 } else {
                                     "Tandai selesai"
-                                })
-                                .clicked()
-                            {
+                                });
+                            if toggle.clicked() {
                                 self.change(self.store.set_read(c.id, !c.read));
                             }
                             if ui
-                                .add_sized([94., 38.], Button::new("Penanda").selected(c.bookmark))
+                                .add_enabled_ui(ready, |ui| {
+                                    ui.add_sized(
+                                        [94., 38.],
+                                        Button::new("Penanda").selected(c.bookmark),
+                                    )
+                                })
+                                .inner
                                 .clicked()
                             {
                                 self.change(self.store.set_bookmark(c.id, !c.bookmark));

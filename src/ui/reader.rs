@@ -32,6 +32,10 @@ impl Reader {
 
 impl AppState {
     pub(super) fn open_chapter(&mut self, s: &Series, c: &Chapter) {
+        if self.is_importing() {
+            self.notify("Impor sedang berjalan. Baca setelah selesai.");
+            return;
+        }
         self.details(s);
         self.reader = Some(Reader {
             series: s.id,

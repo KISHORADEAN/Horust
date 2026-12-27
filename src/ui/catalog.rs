@@ -107,6 +107,8 @@ impl AppState {
         ui.heading("Pengaturan");
         ui.add_space(8.);
         ScrollArea::vertical().show(ui,|ui|{
+            self.backup_panel(ui);
+            ui.add_space(8.);
             card(ui).show(ui,|ui|{
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new("Tampilan dan pembaca").size(18.).strong());

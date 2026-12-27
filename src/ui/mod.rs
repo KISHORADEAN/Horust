@@ -2,6 +2,7 @@ mod cache;
 mod catalog;
 mod extensions;
 mod reader;
+mod report;
 mod shelf;
 mod style;
 
@@ -9,7 +10,7 @@ use crate::navigation::{Mode, resume, turn};
 use anyhow::{Context as _, Result};
 use cache::{Cache, Key as ImageKey};
 use eframe::egui::*;
-use horust::{Chapter, Library, Report, Series, Store, opds};
+use horust::{BackupReport, Chapter, Library, Report, Series, Store, opds};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -62,6 +63,7 @@ enum Completed {
     Library(Report),
     Catalog(String, Vec<opds::Entry>),
     Extensions(Box<extensions::Response>),
+    Backup(BackupReport),
 }
 type Work = mpsc::Receiver<Result<Completed>>;
 
@@ -86,6 +88,8 @@ struct AppState {
     message: Option<(String, Instant)>,
     last_check: Instant,
     revision: u64,
+    importing: bool,
+    report: Option<BackupReport>,
 }
 
 pub struct App {
@@ -126,6 +130,8 @@ impl App {
             message: None,
             last_check: Instant::now(),
             revision,
+            importing: false,
+            report: None,
         };
         if let Some(path) = std::env::args_os()
             .nth(1)
@@ -186,14 +192,20 @@ impl AppState {
             self.notify(format!("Pengaturan gagal disimpan. {e}"));
         }
     }
+    fn is_importing(&self) -> bool {
+        self.importing
+    }
+    fn import_ready(&self) -> bool {
+        self.work.is_none() && self.reader.is_none()
+    }
     fn launch(
         &mut self,
         ctx: &Context,
         job: impl FnOnce(Store) -> Result<Completed> + Send + 'static,
-    ) {
+    ) -> bool {
         if self.work.is_some() {
             self.notify("Tunggu proses sebelumnya selesai.");
-            return;
+            return false;
         }
         let (tx, rx) = mpsc::channel();
         self.work = Some(rx);
@@ -203,6 +215,30 @@ impl AppState {
         std::thread::spawn(move || {
             let _ = tx.send(job(store));
             ctx.request_repaint();
+        });
+        true
+    }
+    fn launch_import(
+        &mut self,
+        ctx: &Context,
+        job: impl FnOnce(Store) -> Result<Completed> + Send + 'static,
+    ) -> bool {
+        if self.reader.is_some() {
+            self.notify("Tutup pembaca sebelum mengimpor cadangan.");
+            return false;
+        }
+        if !self.launch(ctx, job) {
+            return false;
+        }
+        self.importing = true;
+        true
+    }
+    fn import_backup(&mut self, ctx: &Context, path: PathBuf) {
+        let client = self.extensions.client.clone();
+        self.launch_import(ctx, move |store| {
+            let mut report = store.import_backup(&path)?;
+            horust::suwayomi::check_extensions(client.as_ref(), &mut report.sources);
+            Ok(Completed::Backup(report))
         });
     }
     fn poll(&mut self, ctx: &Context) {
@@ -229,6 +265,7 @@ impl AppState {
                 }
             };
             self.work = None;
+            self.importing = false;
             if self.extensions.progress.take().is_some()
                 && result.is_err()
                 && self.extensions.client.is_none()
@@ -237,6 +274,18 @@ impl AppState {
             }
             match result {
                 Ok(Completed::Extensions(response)) => self.receive_extension(ctx, *response),
+                Ok(Completed::Backup(report)) => {
+                    self.refresh();
+                    let mut msg = format!(
+                        "Cadangan diimpor: {} seri, {} bab.",
+                        report.series.imported, report.chapters.imported
+                    );
+                    if report.failed_total() > 0 {
+                        msg += &format!(" {} catatan dilewati.", report.failed_total());
+                    }
+                    self.report = Some(report);
+                    self.notify(msg);
+                }
                 Ok(Completed::Catalog(url, entries)) => {
                     self.catalog.stack.push(url);
                     self.catalog.entries = entries;
