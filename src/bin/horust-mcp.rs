@@ -34,7 +34,7 @@ fn tools(read_only: bool) -> Vec<Value> {
     );
     add(
         "get_series",
-        "Get series details, chapters and reading progress.",
+        "Get series details, categories, chapters and reading progress. Chapters with available false are remote and cannot open locally.",
         json!({"series_id":id}),
         &["series_id"],
         true,
@@ -76,7 +76,7 @@ fn tools(read_only: bool) -> Vec<Value> {
     );
     add(
         "set_category",
-        "Set series category. Empty string clears it.",
+        "Set series category, replacing existing assignments with one category. Empty string clears it.",
         json!({"series_id":id,"category":string}),
         &["series_id", "category"],
         false,
@@ -112,14 +112,15 @@ fn valid(args: &Value, schema: &Value) -> bool {
 
 // Only include public metadata. Serialized Store types also contain local paths.
 fn summary(library: &Library, s: &Series) -> Value {
-    let category = library.category_names(s).into_iter().next().unwrap_or("");
+    let categories = library.category_names(s);
+    let category = categories.first().copied().unwrap_or("");
     json!({"series_id":s.id,"title":s.title,"author":s.author,"category":category,
-    "favorite":s.favorite,"chapter_count":s.chapters.len()})
+    "categories":categories,"favorite":s.favorite,"chapter_count":s.chapters.len()})
 }
 
 fn chapter(c: &Chapter) -> Value {
-    json!({"chapter_id":c.id,"name":c.name,"page":c.page,"pages":c.pages,"last_read":c.last_read,
-    "read":c.read,"bookmark":c.bookmark,"added":c.added})
+    json!({"chapter_id":c.id,"name":c.name,"page":c.page,"pages":c.pages,"available":c.path.is_some(),
+    "last_read":c.last_read,"read":c.read,"bookmark":c.bookmark,"added":c.added})
 }
 
 fn execute(store: &Store, name: &str, a: &Value) -> anyhow::Result<Value> {

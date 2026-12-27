@@ -25,16 +25,22 @@ Mode `--read-only` hanya menyediakan tiga alat pertama. Untuk mengizinkan peruba
 
 | Panggilan | Hasil atau perubahan |
 | --- | --- |
-| `list_library(query?, limit?, offset?)` | Daftar seri. Cari sebagian judul, pengarang, atau kategori tanpa membedakan huruf besar dan kecil. |
-| `get_series(series_id, limit?, offset?)` | Detail seri dan bab, termasuk halaman terakhir, jumlah halaman, status selesai, dan penanda. |
-| `history(limit?, offset?)` | Bab yang telah dibuka, dari waktu baca terbaru. |
-| `update_progress(chapter_id, page)` | Simpan halaman. Halaman terakhir menandai bab selesai. |
-| `set_read(chapter_id, read)` | Tandai selesai. Nilai `false` mereset progres bab. |
-| `set_bookmark(chapter_id, bookmark)` | Pasang atau lepas penanda bab. |
+| `list_library(query?, limit?, offset?)` | Daftar seri. Cari sebagian judul, pengarang, atau kategori tanpa membedakan huruf besar dan kecil. Setiap seri memuat `category` (kategori pertama) dan `categories` (semua kategori sesuai urutan). |
+| `get_series(series_id, limit?, offset?)` | Detail seri, kategori, dan bab, termasuk halaman terakhir, jumlah halaman, status selesai, penanda, dan `available` pada setiap bab. |
+| `history(limit?, offset?)` | Bab yang telah dibuka, dari waktu baca terbaru. Setiap baris memuat `available`. |
+| `update_progress(chapter_id, page)` | Simpan halaman. Halaman terakhir menandai bab selesai. Hanya untuk bab lokal. |
+| `set_read(chapter_id, read)` | Tandai selesai. Nilai `false` mereset progres bab. Berlaku juga untuk bab jarak jauh. |
+| `set_bookmark(chapter_id, bookmark)` | Pasang atau lepas penanda bab. Berlaku juga untuk bab jarak jauh. |
 | `set_favorite(series_id, favorite)` | Tambah atau keluarkan seri dari favorit. |
-| `set_category(series_id, category)` | Tetapkan kategori. Gunakan teks kosong untuk menghapus kategori. |
+| `set_category(series_id, category)` | Ganti semua kategori seri dengan satu kategori. Gunakan teks kosong untuk menghapus kategori. |
 
 Parameter bertanda `?` bersifat opsional. `query` dan `category` berupa teks. Status memakai `true` atau `false`. ID berupa angka dari hasil pencarian atau detail seri. Nomor halaman dimulai dari 1. Nilai 0 pada hasil berarti belum ada halaman tersimpan. Waktu memakai milidetik Unix. `limit` menerima 1–100 entri, dengan nilai awal 25. `offset` adalah jumlah entri yang dilewati, mulai dari 0.
+
+Bab dengan `available: false` adalah bab jarak jauh hasil impor cadangan Mihon yang belum diunduh; di aplikasi tampil sebagai **Belum diunduh** dan `pages` bernilai 0 (tidak diketahui). Bab seperti ini tidak dapat dibuka atau disimpan halamannya lewat `update_progress` (alat mengembalikan kesalahan umum), tetapi `set_read` dan `set_bookmark` tetap dapat mengubah status dan penandanya.
+
+## Penyimpanan
+
+Aplikasi dan `horust-mcp` memakai basis data SQLite bersama `library.db` di direktori data. Berkas `library.json` dari versi lama hanya dibaca sekali saat migrasi otomatis dan tidak lagi diperbarui setelahnya; cadangan salinannya ada di `backups/library-v1-*.json`. Tutup aplikasi sebelum menyalin atau mencadangkan direktori data secara manual. Selama impor cadangan di aplikasi, penulisan dari `horust-mcp` dapat menunggu kunci basis data sementara.
 
 ## Contoh sesi stdio
 

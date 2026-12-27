@@ -1,3 +1,5 @@
+mod common;
+
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -196,4 +198,250 @@ fn missing_records_report_tool_errors() {
     for reply in &replies[1..] {
         assert_eq!(reply["result"]["isError"], true);
     }
+}
+
+fn book(dir: &Path) -> std::path::PathBuf {
+    let root = dir.join("Langit");
+    let chapter = root.join("Bab 1");
+    std::fs::create_dir_all(&chapter).unwrap();
+    for n in 1..=2 {
+        image::GrayImage::new(2, 2)
+            .save(chapter.join(format!("{n}.png")))
+            .unwrap();
+    }
+    root
+}
+
+fn remote_backup() -> Vec<u8> {
+    use common::*;
+    let categories = vec![
+        field_bytes(2, &category("Fiksi", 1, 10, 0)),
+        field_bytes(2, &category("Aksi", 2, 11, 0)),
+    ];
+    let source = vec![field_bytes(101, &source("KomikIndo", 123))];
+    let manga = field_bytes(
+        1,
+        &manga(&[
+            field_int(1, 123),
+            field_bytes(2, b"/manga/r"),
+            field_bytes(3, b"Komik Jauh"),
+            field_bytes(4, b"Art"),
+            field_int(17, 1),
+            field_int(17, 2),
+            field_bytes(16, &chapter("/r/1", "Bab Jauh", false, false, 0, 1000)),
+            field_bytes(104, &history("/r/1", 600, 30)),
+        ]),
+    );
+    let mut payload = categories;
+    payload.extend(source);
+    payload.push(manga);
+    gzip(&backup(&payload))
+}
+
+#[test]
+fn remote_chapters_and_categories_are_reported() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path();
+    let store = horust::Store::open(home.to_path_buf())?;
+    store.import(&book(home))?;
+    let file = home.join("remote.tachibk");
+    std::fs::write(&file, remote_backup())?;
+    store.import_backup(&file)?;
+    let snapshot = store.snapshot()?;
+    let local = snapshot
+        .series
+        .iter()
+        .find(|s| s.title == "Langit")
+        .unwrap();
+    let remote = snapshot
+        .series
+        .iter()
+        .find(|s| s.title == "Komik Jauh")
+        .unwrap();
+    let remote_chapter = remote.chapters[0].id;
+    let local_series = local.id;
+    let local_chapter = local.chapters[0].id;
+
+    let r = exchange(
+        home,
+        false,
+        "2025-11-25",
+        &[
+            call(1, "get_series", json!({"series_id":remote.id})),
+            call(2, "list_library", json!({"query":"aks"})),
+            call(3, "history", json!({})),
+            call(
+                4,
+                "update_progress",
+                json!({"chapter_id":remote_chapter,"page":1}),
+            ),
+            call(
+                5,
+                "set_read",
+                json!({"chapter_id":remote_chapter,"read":true}),
+            ),
+            call(
+                6,
+                "set_bookmark",
+                json!({"chapter_id":remote_chapter,"bookmark":true}),
+            ),
+            call(7, "get_series", json!({"series_id":local_series})),
+            call(8, "get_series", json!({"series_id":remote.id})),
+        ],
+    );
+    let detail = &r[1]["result"]["structuredContent"];
+    assert_eq!(detail["categories"], json!(["Fiksi", "Aksi"]));
+    assert_eq!(detail["category"], "Fiksi");
+    assert_eq!(detail["chapters"][0]["available"], false);
+    assert_eq!(detail["chapters"][0]["pages"], 0);
+    assert_eq!(r[2]["result"]["structuredContent"]["total"], 1);
+    assert_eq!(
+        r[2]["result"]["structuredContent"]["series"][0]["categories"],
+        json!(["Fiksi", "Aksi"])
+    );
+    let history = &r[3]["result"]["structuredContent"]["chapters"][0];
+    assert_eq!(history["name"], "Bab Jauh");
+    assert_eq!(history["available"], false);
+    assert_eq!(r[4]["result"]["isError"], true);
+    assert_eq!(
+        r[4]["result"]["content"][0]["text"],
+        "Library operation failed. Check the ID, page number and library availability."
+    );
+    assert_eq!(r[5]["result"]["isError"], false);
+    assert_eq!(r[6]["result"]["isError"], false);
+    assert_eq!(
+        r[7]["result"]["structuredContent"]["chapters"][0]["available"],
+        true
+    );
+    assert_eq!(
+        r[7]["result"]["structuredContent"]["chapters"][0]["chapter_id"],
+        local_chapter
+    );
+    assert_eq!(
+        r[8]["result"]["structuredContent"]["chapters"][0]["read"],
+        true
+    );
+    assert_eq!(
+        r[8]["result"]["structuredContent"]["chapters"][0]["bookmark"],
+        true
+    );
+    assert!(!home.join("library.json").exists());
+    Ok(())
+}
+
+#[test]
+fn mcp_migrates_legacy_home_and_never_touches_json() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path();
+    let legacy = json!({
+        "series": [{
+            "id": 5,
+            "title": "Lama",
+            "author": "Penulis",
+            "description": "",
+            "favorite": false,
+            "category": "Fiksi",
+            "chapters": [{
+                "id": 9,
+                "name": "Bab Lama",
+                "pages": 5,
+                "page": 0,
+                "read": false,
+                "bookmark": false,
+                "last_read": 0,
+                "added": 1,
+                "path": "/x"
+            }],
+            "path": "/seri"
+        }],
+        "last_id": 9
+    });
+    let json_path = home.join("library.json");
+    std::fs::write(&json_path, serde_json::to_vec(&legacy)?)?;
+    let original = std::fs::read(&json_path)?;
+    let mtime = std::fs::metadata(&json_path)?.modified()?;
+    let r = exchange(
+        home,
+        false,
+        "2025-11-25",
+        &[
+            call(1, "list_library", json!({})),
+            call(2, "set_favorite", json!({"series_id":5,"favorite":true})),
+            call(3, "update_progress", json!({"chapter_id":9,"page":2})),
+        ],
+    );
+    assert_eq!(r[1]["result"]["structuredContent"]["total"], 1);
+    assert_eq!(r[2]["result"]["isError"], false);
+    assert_eq!(r[3]["result"]["isError"], false);
+    let mut backups = Vec::new();
+    for entry in std::fs::read_dir(home.join("backups"))? {
+        backups.push(entry?.path());
+    }
+    assert_eq!(backups.len(), 1);
+    assert_eq!(std::fs::read(&backups[0])?, original);
+    assert!(home.join("library.db").exists());
+    let store = horust::Store::open(home.to_path_buf())?;
+    let snapshot = store.snapshot()?;
+    assert!(snapshot.series[0].favorite);
+    assert_eq!(snapshot.series[0].chapters[0].page, 2);
+    assert_eq!(std::fs::read(&json_path)?, original);
+    assert_eq!(std::fs::metadata(&json_path)?.modified()?, mtime);
+
+    let r = exchange(
+        home,
+        false,
+        "2025-11-25",
+        &[
+            call(1, "set_bookmark", json!({"chapter_id":9,"bookmark":true})),
+            call(2, "set_category", json!({"series_id":5,"category":"Aksi"})),
+        ],
+    );
+    assert_eq!(r[1]["result"]["isError"], false);
+    assert_eq!(r[2]["result"]["isError"], false);
+    let snapshot = store.snapshot()?;
+    assert!(snapshot.series[0].chapters[0].bookmark);
+    assert_eq!(snapshot.category_names(&snapshot.series[0]), vec!["Aksi"]);
+    assert_eq!(std::fs::read(&backups[0])?, original);
+    assert_eq!(std::fs::read(&json_path)?, original);
+    assert_eq!(std::fs::metadata(&json_path)?.modified()?, mtime);
+    Ok(())
+}
+
+#[test]
+fn mcp_write_during_import_lock_fails_without_change() -> anyhow::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path();
+    let store = horust::Store::open(home.to_path_buf())?;
+    store.import(&book(home))?;
+    let snapshot = store.snapshot()?;
+    let chapter_id = snapshot.series[0].chapters[0].id;
+    let lock = rusqlite::Connection::open(home.join("library.db"))?;
+    lock.execute_batch("BEGIN IMMEDIATE;")?;
+    let r = exchange(
+        home,
+        false,
+        "2025-11-25",
+        &[call(
+            1,
+            "set_bookmark",
+            json!({"chapter_id":chapter_id,"bookmark":true}),
+        )],
+    );
+    assert_eq!(r[1]["result"]["isError"], true);
+    lock.execute_batch("ROLLBACK;")?;
+    drop(lock);
+    assert!(!store.snapshot()?.series[0].chapters[0].bookmark);
+    let r = exchange(
+        home,
+        false,
+        "2025-11-25",
+        &[call(
+            1,
+            "set_bookmark",
+            json!({"chapter_id":chapter_id,"bookmark":true}),
+        )],
+    );
+    assert_eq!(r[1]["result"]["isError"], false);
+    assert!(store.snapshot()?.series[0].chapters[0].bookmark);
+    Ok(())
 }
