@@ -379,7 +379,13 @@ pub(super) fn ensure(home: &Path) -> Result<()> {
         return migrate(home, &legacy, &db_path);
     }
     let temp = temp_path(home);
-    println!("DB ensure home={:?} temp={:?} db_exists={} legacy_exists={}", home, temp, db_path.exists(), legacy.exists());
+    println!(
+        "DB ensure home={:?} temp={:?} db_exists={} legacy_exists={}",
+        home,
+        temp,
+        db_path.exists(),
+        legacy.exists()
+    );
     let result = (|| {
         let _ = fs::remove_file(&temp);
         println!("DB build_empty start temp={:?}", temp);
