@@ -22,6 +22,7 @@ pub struct Entry {
 }
 
 type Auth<'a> = Option<(&'a str, &'a str)>;
+const UNTITLED: &str = "Untitled";
 
 fn endpoint(raw: &str, authenticated: bool) -> Result<Url> {
     ensure!(raw.len() <= 8192, "URL is too long");
@@ -221,7 +222,7 @@ fn link(base: &Url, tag: &BytesStart<'_>, feed: bool) -> Result<Option<Entry>> {
         return Ok(None);
     };
     if title.is_empty() {
-        title = "Untitled".into()
+        title = UNTITLED.into()
     }
     Ok(Some(Entry {
         title,
@@ -251,7 +252,15 @@ pub fn download(entry: &Entry, auth: Auth<'_>, dir: &Path) -> Result<PathBuf> {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
     });
     let path = dir.join(format!("OPDS - {} [{key:016x}].cbz", name.trim()));
-    ensure!(!path.try_exists()?, "Comic is already downloaded");
+    // Older releases used the Indonesian fallback title in downloaded filenames.
+    let legacy_exists = entry.title == UNTITLED
+        && dir
+            .join(format!("OPDS - Tanpa judul [{key:016x}].cbz"))
+            .try_exists()?;
+    ensure!(
+        !legacy_exists && !path.try_exists()?,
+        "Comic is already downloaded"
+    );
     let mut file = Builder::new().suffix(".cbz").tempfile_in(dir)?;
     let mut reader = request(&url, auth, 300)?
         .into_with_config()
