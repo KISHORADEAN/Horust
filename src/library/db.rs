@@ -183,7 +183,6 @@ fn temp_path(home: &Path) -> PathBuf {
 }
 
 fn publish(home: &Path, temp: &Path, db: &Path) -> Result<()> {
-    File::open(temp)?.sync_all()?;
     fs::rename(temp, db)?;
     if let Ok(dir) = File::open(home) {
         let _ = dir.sync_all();
@@ -201,6 +200,7 @@ fn build_empty(temp: &Path) -> Result<()> {
     }
     tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     tx.commit()?;
+    drop(conn);
     Ok(())
 }
 
@@ -379,25 +379,11 @@ pub(super) fn ensure(home: &Path) -> Result<()> {
         return migrate(home, &legacy, &db_path);
     }
     let temp = temp_path(home);
-    println!(
-        "DB ensure home={:?} temp={:?} db_exists={} legacy_exists={}",
-        home,
-        temp,
-        db_path.exists(),
-        legacy.exists()
-    );
     let result = (|| {
         let _ = fs::remove_file(&temp);
-        println!("DB build_empty start temp={:?}", temp);
         build_empty(&temp)?;
-        println!("DB build_empty done temp={:?}", temp);
-        println!("DB publish start temp={:?} db={:?}", temp, db_path);
         publish(home, &temp, &db_path)?;
-        println!("DB publish done temp={:?} db={:?}", temp, db_path);
-        println!("DB open_existing start db={:?}", db_path);
-        let result = open_existing(&db_path);
-        println!("DB open_existing done result_ok={}", result.is_ok());
-        result
+        open_existing(&db_path)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temp);
