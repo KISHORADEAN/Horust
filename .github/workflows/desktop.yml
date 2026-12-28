@@ -18,6 +18,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Verify tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: python
+        run: |
+          import os, tomllib
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          expected = "v" + tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+          if tag != expected:
+              raise SystemExit(f"Tag {tag!r} does not match Cargo.toml version {expected!r}")
+          print(f"Verified tag {tag} matches Cargo.toml")
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -29,12 +41,135 @@ jobs:
         run: |
           rustup target add x86_64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
-          python scripts/package.py macos --intel target/x86_64-apple-darwin/release
-      - if: runner.os != 'macOS'
+      - name: Package macOS (CI)
+        if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/v')
+        run: python scripts/package.py macos --intel target/x86_64-apple-darwin/release
+      - name: Package macOS (Release)
+        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+        run: python scripts/package.py macos --intel target/x86_64-apple-darwin/release --installer
+      - name: Download pinned appimagetool
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          curl -fsSL -o "${RUNNER_TEMP}/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  ${RUNNER_TEMP}/appimagetool" | sha256sum -c -
+          chmod +x "${RUNNER_TEMP}/appimagetool"
+          echo "APPIMAGETOOL=${RUNNER_TEMP}/appimagetool" >> "$GITHUB_ENV"
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
+      - name: Package Linux or Windows (CI)
+        if: runner.os != 'macOS' && !startsWith(github.ref, 'refs/tags/v')
         run: python scripts/package.py ${{ matrix.platform }}
+      - name: Package Linux (Release)
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        run: python scripts/package.py linux --installer
+      - name: Package Windows (Release)
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        run: python scripts/package.py windows --installer
+      - name: Test Windows installer and uninstaller data preservation
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        shell: python
+        run: |
+          import json, os, subprocess, tempfile, time
+          from pathlib import Path
+
+          localappdata = Path(os.environ["LOCALAPPDATA"])
+          data_dir = localappdata / "Horust"
+          data_dir.mkdir(parents=True, exist_ok=True)
+          keep_file = data_dir / "keep.txt"
+          keep_file.write_text("preserve user library data\n", encoding="utf-8")
+
+          setup_exes = sorted(Path("dist").glob("Horust-*-windows-x64-setup.exe"))
+          assert len(setup_exes) == 1, f"Expected 1 setup exe, found {setup_exes}"
+          subprocess.run(
+              [str(setup_exes[0]), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+              check=True,
+          )
+
+          install_dir = localappdata / "Programs" / "Horust"
+          mcp_exe = install_dir / "horust-mcp.exe"
+          assert mcp_exe.is_file(), f"Missing installed MCP binary at {mcp_exe}"
+
+          init = {
+              "protocolVersion": "2025-11-25",
+              "clientInfo": {"name": "windows-installer-test", "version": "1"},
+              "capabilities": {},
+          }
+          messages = [
+              {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": init},
+              {"jsonrpc": "2.0", "method": "notifications/initialized"},
+              {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+              {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_library", "arguments": {}}},
+          ]
+          with tempfile.TemporaryDirectory() as tmp_home:
+              res = subprocess.run(
+                  [str(mcp_exe)],
+                  input="".join(json.dumps(m) + "\n" for m in messages),
+                  env={**os.environ, "HORUST_HOME": tmp_home},
+                  text=True,
+                  capture_output=True,
+                  timeout=15,
+                  check=True,
+              )
+          hello, catalog, library = map(json.loads, res.stdout.splitlines())
+          assert hello["result"]["serverInfo"]["name"] == "horust-mcp", hello
+          assert len(catalog["result"]["tools"]) == 8, catalog
+          assert library["result"]["structuredContent"]["series"] == [], library
+
+          uninstaller = install_dir / "unins000.exe"
+          assert uninstaller.is_file(), f"Missing uninstaller at {uninstaller}"
+          subprocess.run(
+              [str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
+              check=True,
+          )
+          for _ in range(30):
+              if not uninstaller.exists():
+                  break
+              time.sleep(1)
+
+          assert keep_file.is_file(), f"Uninstaller removed {keep_file}"
+          assert keep_file.read_text(encoding="utf-8") == "preserve user library data\n"
+          keep_file.unlink()
       - run: python scripts/check_package.py
       - uses: actions/upload-artifact@v4
         with:
           name: Horust-${{ matrix.platform }}
-          path: dist/Horust-*
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.dmg
+            dist/*-setup.exe
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.sha256
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          shopt -s nullglob
+          files=( *.zip *.tar.gz *.dmg *-setup.exe *.deb *.AppImage )
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+      - name: Create draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: |
+            release-assets/*.zip
+            release-assets/*.tar.gz
+            release-assets/*.dmg
+            release-assets/*-setup.exe
+            release-assets/*.deb
+            release-assets/*.AppImage
+            release-assets/*.sha256
+            release-assets/SHA256SUMS.txt

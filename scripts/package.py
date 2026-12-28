@@ -1,6 +1,7 @@
 """Package existing release builds. Run from the project root with Python 3.11+."""
 import argparse
 import hashlib
+import os
 import plistlib
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("platform", choices=("macos", "windows", "linux"))
 parser.add_argument("--binaries", type=Path, default=Path("target/release"))
 parser.add_argument("--intel", type=Path, help="Intel macOS release directory for a universal build")
+parser.add_argument("--installer", action="store_true", help="Also build native installers in dist/")
 args = parser.parse_args()
 version = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
 mac = args.platform == "macos"
@@ -26,8 +28,15 @@ out.mkdir(exist_ok=True)
 package = out / (name + (".tar.gz" if linux else ".zip"))
 
 
-def run(*cmd):
-    subprocess.run(cmd, check=True)
+def run(*cmd, env=None):
+    subprocess.run(cmd, env=env, check=True)
+
+
+def write_sha256(path):
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    Path(str(path) + ".sha256").write_text(f"{digest}  {path.name}\n", encoding="ascii")
+    print(path, digest)
+    return digest
 
 
 def replace_signed_file(source, target):
@@ -38,6 +47,99 @@ def replace_signed_file(source, target):
         shutil.copy2(source, staged)
         staged.replace(target)
     return target
+
+
+def build_macos_dmg(app_dir, temp_dir):
+    dmg = out / f"{name}.dmg"
+    dmg_stage = Path(temp_dir) / "dmg"
+    dmg_stage.mkdir()
+    shutil.copytree(app_dir, dmg_stage / app_dir.name, copy_function=replace_signed_file)
+    (dmg_stage / "Applications").symlink_to("/Applications")
+    run("hdiutil", "create", "-volname", "Horust", "-srcfolder", str(dmg_stage),
+        "-ov", "-format", "UDZO", str(dmg))
+    write_sha256(dmg)
+
+
+def build_windows_installer(stage_root):
+    iscc = shutil.which("iscc") or shutil.which("ISCC")
+    if not iscc:
+        candidate = Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe")
+        if candidate.is_file():
+            iscc = str(candidate)
+    if not iscc:
+        raise RuntimeError("Inno Setup compiler (iscc) not found on PATH")
+    run(
+        iscc,
+        f"/DAppVersion={version}",
+        f"/DSourceDir={stage_root.resolve()}",
+        f"/O{out.resolve()}",
+        str(Path("packaging/windows/horust.iss").resolve()),
+    )
+    installer = out / f"Horust-{version}-windows-x64-setup.exe"
+    write_sha256(installer)
+
+
+def build_linux_installers(binaries_dir, temp_dir):
+    deb_root = Path(temp_dir) / "deb"
+    (deb_root / "usr/bin").mkdir(parents=True)
+    (deb_root / "usr/share/applications").mkdir(parents=True)
+    (deb_root / "usr/share/icons/hicolor/256x256/apps").mkdir(parents=True)
+    (deb_root / "DEBIAN").mkdir(parents=True)
+    for program in ("horust", "horust-mcp"):
+        target = deb_root / "usr/bin" / program
+        shutil.copy2(binaries_dir / program, target)
+        target.chmod(0o755)
+    desktop_dst = deb_root / "usr/share/applications/horust.desktop"
+    shutil.copyfile("packaging/linux/horust.desktop", desktop_dst)
+    desktop_dst.chmod(0o644)
+    icon_dst = deb_root / "usr/share/icons/hicolor/256x256/apps/horust.png"
+    shutil.copyfile("assets/Horust.png", icon_dst)
+    icon_dst.chmod(0o644)
+    control = (
+        f"Package: horust\n"
+        f"Version: {version}\n"
+        f"Section: graphics\n"
+        f"Priority: optional\n"
+        f"Architecture: amd64\n"
+        f"Maintainer: Horust Contributors\n"
+        f"Depends: libgl1, libxkbcommon0, libx11-6, libwayland-client0, xdg-desktop-portal\n"
+        f"Description: Unofficial desktop manga reader and local MCP server\n"
+    )
+    control_path = deb_root / "DEBIAN/control"
+    control_path.write_text(control, encoding="utf-8")
+    control_path.chmod(0o644)
+    deb_path = out / f"horust_{version}_amd64.deb"
+    run("dpkg-deb", "--build", "--root-owner-group", str(deb_root), str(deb_path))
+    write_sha256(deb_path)
+
+    appimagetool = os.environ.get("APPIMAGETOOL") or shutil.which("appimagetool")
+    if not appimagetool:
+        raise RuntimeError("appimagetool not found (set APPIMAGETOOL or add to PATH)")
+    appdir = Path(temp_dir) / "AppDir"
+    (appdir / "usr/bin").mkdir(parents=True)
+    for program in ("horust", "horust-mcp"):
+        target = appdir / "usr/bin" / program
+        shutil.copy2(binaries_dir / program, target)
+        target.chmod(0o755)
+    app_desktop = appdir / "horust.desktop"
+    shutil.copyfile("packaging/linux/horust.desktop", app_desktop)
+    app_desktop.chmod(0o644)
+    app_icon = appdir / "horust.png"
+    shutil.copyfile("assets/Horust.png", app_icon)
+    app_icon.chmod(0o644)
+    apprun = appdir / "AppRun"
+    apprun.write_text(
+        '#!/bin/sh\n'
+        'HERE="$(dirname "$(readlink -f "$0")")"\n'
+        'export PATH="$HERE/usr/bin:$PATH"\n'
+        'exec "$HERE/usr/bin/horust" "$@"\n',
+        encoding="utf-8",
+    )
+    apprun.chmod(0o755)
+    appimage_path = out / f"Horust-{version}-linux-x86_64.AppImage"
+    run(appimagetool, str(appdir), str(appimage_path), env={**os.environ, "ARCH": "x86_64"})
+    appimage_path.chmod(0o755)
+    write_sha256(appimage_path)
 
 
 with tempfile.TemporaryDirectory(dir=out) as temp:
@@ -92,6 +194,12 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
             if archive.testzip() is not None:
                 raise RuntimeError("Package ZIP validation failed")
 
-digest = hashlib.sha256(package.read_bytes()).hexdigest()
-Path(str(package) + ".sha256").write_text(f"{digest}  {package.name}\n", encoding="ascii")
-print(package, digest)
+    write_sha256(package)
+
+    if args.installer:
+        if mac:
+            build_macos_dmg(app, temp)
+        elif linux:
+            build_linux_installers(binaries, temp)
+        else:
+            build_windows_installer(root)

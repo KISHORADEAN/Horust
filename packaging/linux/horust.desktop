@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Horust
+Comment=Unofficial desktop manga reader and local MCP server
+Exec=horust
+Icon=horust
+Categories=Graphics;Viewer;
+Terminal=false
+StartupWMClass=horust
