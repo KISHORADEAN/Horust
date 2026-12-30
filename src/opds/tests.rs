@@ -252,3 +252,68 @@ fn long_unicode_titles_fit_one_filename() {
     let name = path.file_name().unwrap().to_str().unwrap();
     assert!(name.len() <= 255 && name.contains('𠀀'));
 }
+
+#[test]
+fn dns_policy_prefers_public_addresses_and_preserves_local_ones() {
+    let public: std::net::SocketAddr = "93.184.216.34:80".parse().unwrap();
+    let public_v6: std::net::SocketAddr =
+        "[2606:2800:220:1:248:1893:25c8:1946]:80".parse().unwrap();
+    let mixed = [
+        "10.0.0.1:80".parse().unwrap(),
+        public,
+        "127.0.0.1:80".parse().unwrap(),
+        public_v6,
+    ];
+    assert_eq!(choose(&mixed), vec![public, public_v6]);
+    let local = [
+        "127.0.0.1:80".parse().unwrap(),
+        "192.168.1.5:80".parse().unwrap(),
+    ];
+    assert_eq!(choose(&local), local);
+    for ip in [
+        "127.0.0.1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.1.1",
+        "0.0.0.0",
+        "100.64.0.1",
+        "192.0.2.1",
+        "::1",
+        "fe80::1",
+        "fc00::1",
+        "::",
+        "2001:db8::1",
+    ] {
+        assert!(!is_public(ip.parse().unwrap()), "{ip} should be non-public");
+    }
+    for ip in ["93.184.216.34", "8.8.8.8", "2606:4700:4700::1111"] {
+        assert!(is_public(ip.parse().unwrap()), "{ip} should be public");
+    }
+}
+
+#[test]
+fn dns_resolution_is_pinned_once_per_host() {
+    let calls = std::cell::Cell::new(0);
+    let lookup = |addrs: Vec<std::net::SocketAddr>| {
+        calls.set(calls.get() + 1);
+        Ok(addrs)
+    };
+    let first = resolve_once("pinned-test.invalid", || {
+        lookup(vec![
+            "93.184.216.34:80".parse().unwrap(),
+            "127.0.0.1:80".parse().unwrap(),
+        ])
+    })
+    .unwrap();
+    let second = resolve_once("pinned-test.invalid", || {
+        lookup(vec!["127.0.0.1:80".parse().unwrap()])
+    })
+    .unwrap();
+    assert_eq!(first, second);
+    assert_eq!(
+        first,
+        vec!["93.184.216.34".parse::<std::net::IpAddr>().unwrap()]
+    );
+    assert_eq!(calls.get(), 1);
+}

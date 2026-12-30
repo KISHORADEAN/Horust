@@ -580,3 +580,18 @@ fn category_membership_operations() -> Result<()> {
     let _ = lain;
     Ok(())
 }
+
+#[test]
+fn operations_never_recreate_a_missing_database() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("data");
+    let store = Store::open(home.clone())?;
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = fs::remove_file(home.join(format!("library.db{suffix}")));
+    }
+    assert!(store.revision().is_err());
+    assert!(store.snapshot().is_err());
+    assert!(store.set_favorite(1, true).is_err());
+    assert!(!home.join("library.db").exists());
+    Ok(())
+}

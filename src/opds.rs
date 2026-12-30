@@ -7,11 +7,18 @@ use quick_xml::{
     events::{BytesStart, Event},
 };
 use std::{
+    collections::HashMap,
     fs, io,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
     time::Duration,
 };
 use tempfile::Builder;
+use ureq::unversioned::{
+    resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver},
+    transport::{DefaultConnector, NextTimeout},
+};
 use url::{Host, Url};
 
 #[derive(Clone, Debug)]
@@ -47,19 +54,122 @@ fn endpoint(raw: &str, authenticated: bool) -> Result<Url> {
     Ok(url)
 }
 
+fn public_v4(ip: Ipv4Addr) -> bool {
+    let o = ip.octets();
+    !(ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || ip.is_documentation()
+        || o[0] == 0
+        || (o[0] == 100 && (64..=127).contains(&o[1]))
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+        || o[0] >= 240)
+}
+
+fn public_v6(ip: Ipv6Addr) -> bool {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return public_v4(v4);
+    }
+    let s = ip.segments();
+    !(ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || (s[0] & 0xffc0) == 0xfe80
+        || (s[0] & 0xfe00) == 0xfc00
+        || (s[0] == 0x2001 && s[1] == 0x0db8))
+}
+
+fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => public_v4(ip),
+        IpAddr::V6(ip) => public_v6(ip),
+    }
+}
+
+fn choose(resolved: &[SocketAddr]) -> Vec<SocketAddr> {
+    let public: Vec<_> = resolved
+        .iter()
+        .copied()
+        .filter(|addr| is_public(addr.ip()))
+        .take(16)
+        .collect();
+    if public.is_empty() {
+        resolved.iter().copied().take(16).collect()
+    } else {
+        public
+    }
+}
+
+fn resolver_cache() -> &'static Mutex<HashMap<String, Vec<IpAddr>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Vec<IpAddr>>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+fn resolve_once(
+    host: &str,
+    lookup: impl FnOnce() -> Result<Vec<SocketAddr>, ureq::Error>,
+) -> Result<Vec<IpAddr>, ureq::Error> {
+    let mut cache = resolver_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ips) = cache.get(host) {
+        return Ok(ips.clone());
+    }
+    let chosen = choose(&lookup()?);
+    if chosen.is_empty() {
+        return Err(ureq::Error::HostNotFound);
+    }
+    let ips: Vec<IpAddr> = chosen.into_iter().map(|addr| addr.ip()).collect();
+    cache.insert(host.to_owned(), ips.clone());
+    Ok(ips)
+}
+
+#[derive(Debug, Default)]
+struct PinnedResolver;
+
+impl Resolver for PinnedResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let authority = uri.authority().ok_or(ureq::Error::HostNotFound)?;
+        let port = match (authority.port_u16(), uri.scheme_str()) {
+            (Some(port), Some("http" | "https")) => port,
+            (None, Some("https")) => 443,
+            (None, Some("http")) => 80,
+            _ => return Err(ureq::Error::HostNotFound),
+        };
+        let host = authority.host().to_ascii_lowercase();
+        let ips = resolve_once(&host, || {
+            DefaultResolver::default()
+                .resolve(uri, config, timeout)
+                .map(|addrs| addrs.to_vec())
+        })?;
+        let mut result = self.empty();
+        for ip in ips {
+            let _ = result.try_push(SocketAddr::new(ip, port));
+        }
+        Ok(result)
+    }
+}
+
 fn request(url: &Url, auth: Auth<'_>, seconds: u64) -> Result<ureq::Body> {
     #[allow(
         deprecated,
         reason = "ring supports our desktop cross-compilation targets"
     )]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let agent = ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .proxy(None)
         .max_redirects(0)
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(seconds)))
-        .build()
-        .new_agent();
+        .build();
+    let agent = ureq::Agent::with_parts(config, DefaultConnector::default(), PinnedResolver);
     let mut request = agent.get(url.as_str());
     if let Some((user, password)) = auth {
         ensure!(!user.contains(':'), "Username must not contain a colon");

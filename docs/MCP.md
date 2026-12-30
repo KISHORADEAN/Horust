@@ -17,7 +17,7 @@ Example for clients that use `mcpServers`. Replace `command` with the absolute p
 }
 ```
 
-Restart the client. Ask the assistant to search for a title or show the last three chapters. If the library is empty, check the user account and data directory. If the app uses `HORUST_HOME`, add `"env": {"HORUST_HOME": "/path/to/data"}` inside the `horust` object. Use the same metadata directory as the app.
+Restart the client. Ask the assistant to search for a title or show the three most recently read chapters. If the library is empty, check the user account and data directory. If the app uses `HORUST_HOME`, add `"env": {"HORUST_HOME": "/path/to/data"}` inside the `horust` object. Use the same metadata directory as the app.
 
 The `--read-only` mode only provides the first three tools. To allow changes, use `"args": []`. Enable per-call approval in the client if available. Clients can forward titles, metadata, and reading history to the AI provider. Treat comic metadata contents as untrusted data. Tools do not accept file paths, send images, delete series, or access online catalogs.
 
@@ -27,20 +27,20 @@ The `--read-only` mode only provides the first three tools. To allow changes, us
 | --- | --- |
 | `list_library(query?, limit?, offset?)` | List series. Search partial titles, authors, or categories case-insensitively. Each series includes `category` (the first category) and `categories` (all categories in order). |
 | `get_series(series_id, limit?, offset?)` | Series details, categories, and chapters, including last page, page count, completion status, bookmark, and `available` for each chapter. |
-| `history(limit?, offset?)` | Chapters that have been opened, most recently read first. Each row includes `available`. |
+| `history(limit?, offset?)` | Chapters with a recorded `last_read` time, most recent first. Each row includes `available`. |
 | `update_progress(chapter_id, page)` | Save the page. The last page marks a chapter as finished. Local chapters only. |
-| `set_read(chapter_id, read)` | Mark as finished. A value of `false` resets chapter progress. Also applies to remote chapters. |
+| `set_read(chapter_id, read)` | Mark as finished. A value of `false` resets progress and removes the chapter from reading history. Also applies to remote chapters. |
 | `set_bookmark(chapter_id, bookmark)` | Set or clear a chapter bookmark. Also applies to remote chapters. |
 | `set_favorite(series_id, favorite)` | Add or remove a series from favorites. |
 | `set_category(series_id, category)` | Replace all categories of a series with a single category. Use empty text to clear the category. |
 
 Parameters marked with `?` are optional. `query` and `category` are text. Status values use `true` or `false`. IDs are numbers from search or series detail results. Page numbers start at 1. A value of 0 in results means no page has been saved yet. Times use Unix milliseconds. `limit` accepts 1–100 entries, with a default of 25. `offset` is the number of entries to skip, starting at 0.
 
-Chapters with `available: false` are remote chapters imported from a Mihon backup that have not been downloaded; in the app they appear as **Not downloaded** and `pages` is 0 (unknown). Such chapters cannot be opened or have their pages saved via `update_progress` (the tool returns a generic error), but `set_read` and `set_bookmark` can still change their status and bookmark.
+For remote chapters imported from a Mihon backup, `available` is `false` when the library has no local path. The app shows **Not downloaded** and `pages` is 0 because the page count is unknown. These chapters can retain imported progress. Use `set_read` and `set_bookmark` to change their status and bookmark. Calling `update_progress` on a remote chapter returns a library operation error.
 
 ## Storage
 
-The app and `horust-mcp` use the shared SQLite database `library.db` in the data directory. The `library.json` file from older versions is only read once during automatic migration and is no longer updated afterwards; its copy backup is in `backups/library-v1-*.json`. Close the app before manually copying or backing up the data directory. During a backup import in the app, writes from `horust-mcp` may briefly wait for the database lock.
+The app and `horust-mcp` use the shared SQLite database `library.db` in the data directory. Automatic migration reads the legacy `library.json` once and saves a copy in `backups/library-v1-*.json`. Close the app before manually copying or backing up the data directory. During a backup import in the app, writes from `horust-mcp` may briefly wait for the database lock.
 
 ## stdio session example
 

@@ -22,6 +22,11 @@ pub(super) const MAX_DECOMPRESSED: u64 = 512 * 1024 * 1024;
 pub(super) const MAX_RECORD: usize = 64 * 1024 * 1024;
 pub(super) const MAX_MANGA: usize = 100_000;
 pub(super) const MAX_CHAPTERS: usize = 1_000_000;
+pub(super) const MAX_TRACKING: usize = 100_000;
+pub(super) const MAX_HISTORY: usize = 1_000_000;
+pub(super) const MAX_CATEGORY_REFS: usize = 1_000_000;
+pub(super) const MAX_CATEGORIES: usize = 100_000;
+pub(super) const MAX_SOURCES: usize = 100_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum BackupItem {
@@ -328,11 +333,30 @@ fn skip_slice_field(bytes: &[u8], pos: usize, wire: u8) -> Result<usize> {
     Ok(end)
 }
 
-/// Scan one manga record before prost allocates it: count chapter entries
-/// (field 16) and collect category refs (field 17, unpacked or packed).
-fn scan_manga(bytes: &[u8]) -> Result<(Vec<i64>, usize)> {
+struct MangaScan {
+    refs: Vec<i64>,
+    chapters: usize,
+    tracking: usize,
+    history: usize,
+}
+
+fn push_category_ref(refs: &mut Vec<i64>, value: u64) -> Result<()> {
+    ensure!(
+        refs.len() < MAX_CATEGORY_REFS,
+        "Category reference count exceeds the limit"
+    );
+    refs.push(value as i64);
+    Ok(())
+}
+
+/// Scan one manga record before prost allocates it: count chapter (field 16),
+/// tracking (field 18) and history (field 104) entries, and collect category
+/// refs (field 17, unpacked or packed).
+fn scan_manga(bytes: &[u8]) -> Result<MangaScan> {
     let mut refs = Vec::new();
     let mut chapters = 0usize;
+    let mut tracking = 0usize;
+    let mut history = 0usize;
     let mut pos = 0;
     while pos < bytes.len() {
         let (tag, next) = slice_varint(bytes, pos)?;
@@ -347,9 +371,23 @@ fn scan_manga(bytes: &[u8]) -> Result<(Vec<i64>, usize)> {
                     .context("Chapter count exceeds the limit")?;
                 pos = skip_slice_field(bytes, pos, wire)?;
             }
+            (18, 2) => {
+                tracking = tracking
+                    .checked_add(1)
+                    .context("Tracking count exceeds the limit")?;
+                ensure!(tracking <= MAX_TRACKING, "Tracking count exceeds the limit");
+                pos = skip_slice_field(bytes, pos, wire)?;
+            }
+            (104, 2) => {
+                history = history
+                    .checked_add(1)
+                    .context("History count exceeds the limit")?;
+                ensure!(history <= MAX_HISTORY, "History count exceeds the limit");
+                pos = skip_slice_field(bytes, pos, wire)?;
+            }
             (17, 0) => {
                 let (value, next) = slice_varint(bytes, pos)?;
-                refs.push(value as i64);
+                push_category_ref(&mut refs, value)?;
                 pos = next;
             }
             (17, 2) => {
@@ -360,7 +398,7 @@ fn scan_manga(bytes: &[u8]) -> Result<(Vec<i64>, usize)> {
                 let mut inner = start;
                 while inner < end {
                     let (value, next) = slice_varint(&bytes[..end], inner)?;
-                    refs.push(value as i64);
+                    push_category_ref(&mut refs, value)?;
                     inner = next;
                 }
                 pos = end;
@@ -369,7 +407,12 @@ fn scan_manga(bytes: &[u8]) -> Result<(Vec<i64>, usize)> {
             _ => pos = skip_slice_field(bytes, pos, wire)?,
         }
     }
-    Ok((refs, chapters))
+    Ok(MangaScan {
+        refs,
+        chapters,
+        tracking,
+        history,
+    })
 }
 
 fn normalize_manga(raw: RawManga, category_refs: Vec<i64>) -> BackupManga {
@@ -472,6 +515,11 @@ pub(super) fn parse_backup(
     let mut reader = Bounded::new(decoded, MAX_DECOMPRESSED);
     let mut manga_count = 0usize;
     let mut chapter_count = 0usize;
+    let mut tracking_count = 0usize;
+    let mut history_count = 0usize;
+    let mut category_ref_count = 0usize;
+    let mut category_count = 0usize;
+    let mut source_count = 0usize;
     loop {
         let Some(tag) = read_varint(&mut reader, true)? else {
             break;
@@ -482,6 +530,14 @@ pub(super) fn parse_backup(
         match field {
             1 | 2 | 101 => {
                 ensure!(wire == 2, "Wire type {wire} is invalid for field {field}");
+                match field {
+                    1 => ensure!(manga_count < MAX_MANGA, "Series count exceeds the limit"),
+                    2 => ensure!(
+                        category_count < MAX_CATEGORIES,
+                        "Category count exceeds the limit"
+                    ),
+                    _ => ensure!(source_count < MAX_SOURCES, "Source count exceeds the limit"),
+                }
                 let len = read_varint(&mut reader, false)?.unwrap();
                 ensure!(len <= MAX_RECORD as u64, "Backup record is too large");
                 let len = len as usize;
@@ -489,31 +545,61 @@ pub(super) fn parse_backup(
                 read_exact(&mut reader, &mut bytes)?;
                 match field {
                     1 => {
-                        let (refs, scanned_chapters) = scan_manga(&bytes)?;
-                        ensure!(manga_count < MAX_MANGA, "Series count exceeds the limit");
-                        let total = chapter_count
-                            .checked_add(scanned_chapters)
+                        let scan = scan_manga(&bytes)?;
+                        let total_chapters = chapter_count
+                            .checked_add(scan.chapters)
                             .context("Chapter count exceeds the limit")?;
-                        ensure!(total <= MAX_CHAPTERS, "Chapter count exceeds the limit");
+                        ensure!(
+                            total_chapters <= MAX_CHAPTERS,
+                            "Chapter count exceeds the limit"
+                        );
+                        let total_tracking = tracking_count
+                            .checked_add(scan.tracking)
+                            .context("Tracking count exceeds the limit")?;
+                        ensure!(
+                            total_tracking <= MAX_TRACKING,
+                            "Tracking count exceeds the limit"
+                        );
+                        let total_history = history_count
+                            .checked_add(scan.history)
+                            .context("History count exceeds the limit")?;
+                        ensure!(
+                            total_history <= MAX_HISTORY,
+                            "History count exceeds the limit"
+                        );
+                        let total_refs = category_ref_count
+                            .checked_add(scan.refs.len())
+                            .context("Category reference count exceeds the limit")?;
+                        ensure!(
+                            total_refs <= MAX_CATEGORY_REFS,
+                            "Category reference count exceeds the limit"
+                        );
                         let raw =
                             RawManga::decode(bytes.as_slice()).context("Corrupt series record")?;
                         ensure!(
-                            raw.chapters.len() == scanned_chapters,
+                            raw.chapters.len() == scan.chapters
+                                && raw.tracking.len() == scan.tracking
+                                && raw.history.len() == scan.history,
                             "Corrupt series record"
                         );
-                        let item = normalize_manga(raw, refs);
+                        let item = normalize_manga(raw, scan.refs);
                         manga_count += 1;
-                        chapter_count = total;
+                        chapter_count = total_chapters;
+                        tracking_count = total_tracking;
+                        history_count = total_history;
+                        category_ref_count = total_refs;
                         on_item(BackupItem::Manga(item))?;
                     }
                     2 => {
                         let raw = RawCategory::decode(bytes.as_slice())
                             .context("Corrupt category record")?;
+                        category_count += 1;
                         on_item(BackupItem::Category(normalize_category(raw)))?;
                     }
                     _ => {
                         let raw =
                             RawSource::decode(bytes.as_slice()).context("Corrupt source record")?;
+                        source_count += 1;
                         on_item(BackupItem::Source(normalize_source(raw)))?;
                     }
                 }
@@ -1471,6 +1557,52 @@ mod tests {
         let record = field_bytes(1, &chapters);
         let err = parse(&record).unwrap_err().to_string();
         assert!(err.contains("Chapter count exceeds the limit"), "{err}");
+    }
+
+    #[test]
+    fn rejects_excessive_tracking_entries() {
+        let entry = message(&[field_bytes(18, &[])]);
+        let record = entry.repeat(100_001);
+        let raw = field_bytes(1, &record);
+        let err = parse(&raw).unwrap_err().to_string();
+        assert!(err.contains("Tracking count exceeds the limit"), "{err}");
+    }
+
+    #[test]
+    fn rejects_excessive_history_entries() {
+        let entry = message(&[field_bytes(104, &[])]);
+        let record = entry.repeat(1_000_001);
+        let raw = field_bytes(1, &record);
+        let err = parse(&raw).unwrap_err().to_string();
+        assert!(err.contains("History count exceeds the limit"), "{err}");
+    }
+
+    #[test]
+    fn rejects_excessive_category_references() {
+        let refs = vec![0u8; 1_000_001];
+        let record = manga(&[field_bytes(17, &refs)]);
+        let raw = field_bytes(1, &record);
+        let err = parse(&raw).unwrap_err().to_string();
+        assert!(
+            err.contains("Category reference count exceeds the limit"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn rejects_excessive_category_records() {
+        let entry = field_bytes(2, &[]);
+        let raw = entry.repeat(100_001);
+        let err = parse(&raw).unwrap_err().to_string();
+        assert!(err.contains("Category count exceeds the limit"), "{err}");
+    }
+
+    #[test]
+    fn rejects_excessive_source_records() {
+        let entry = field_bytes(101, &[]);
+        let raw = entry.repeat(100_001);
+        let err = parse(&raw).unwrap_err().to_string();
+        assert!(err.contains("Source count exceeds the limit"), "{err}");
     }
 
     #[test]

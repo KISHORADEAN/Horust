@@ -123,7 +123,11 @@ impl View {
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
             back = ui.button("‹  Back").clicked();
-            ui.strong(format!("{} repositories", catalog.extension_stores.len()));
+            ui.strong(count_label(
+                catalog.extension_stores.len(),
+                "repository",
+                "repositories",
+            ));
             if !catalog.extension_stores.is_empty()
                 && ui
                     .button(if self.manage {
@@ -170,7 +174,7 @@ impl View {
                         }
                         Ok(index) => {
                             if index != url {
-                                hint = format!("Keiyoushi index that will be used — {index}");
+                                hint = format!("Keiyoushi index — {index}");
                             }
                             Some(index)
                         }
@@ -245,12 +249,13 @@ impl View {
                     "No packages. Check the URL and server connection, then reload.",
                 );
             } else {
+                let updates = catalog.extensions.iter().filter(|p| p.has_update).count();
                 note(
                     ui,
                     format!(
-                        "{} extensions  ·  {} updates available",
-                        results.len(),
-                        catalog.extensions.iter().filter(|p| p.has_update).count()
+                        "{}  ·  {} available",
+                        count_label(results.len(), "extension", "extensions"),
+                        count_label(updates, "update", "updates")
                     ),
                 );
             }

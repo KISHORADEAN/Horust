@@ -4,7 +4,7 @@ import eu.kanade.tachiyomi.source.model.*;
 import java.util.*;
 import rx.Observable;
 public class Demo extends HttpSource {
- public String getName(){ return "Test Desktop"; }
+ public String getName(){ return "Desktop Test"; }
  public String getLang(){ return "id"; }
  public String getBaseUrl(){ return "http://127.0.0.1:14601"; }
  public boolean getSupportsLatest(){ return false; }
