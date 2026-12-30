@@ -1,13 +1,127 @@
 use super::*;
+use std::thread::JoinHandle;
 
 const SAVE_RETRY: Duration = Duration::from_secs(2);
+
+struct ProgressResult {
+    chapter: u64,
+    page: usize,
+    result: std::result::Result<Library, String>,
+}
+
+pub(super) struct Progress {
+    tx: Option<mpsc::Sender<(u64, usize)>>,
+    rx: mpsc::Receiver<ProgressResult>,
+    handle: Option<JoinHandle<()>>,
+    pending: Vec<(u64, usize)>,
+    in_flight: Option<(u64, usize)>,
+    retry_at: f64,
+}
+
+impl Progress {
+    pub(super) fn new(store: Store, ctx: Context) -> Self {
+        let (tx, jobs) = mpsc::channel();
+        let (done, rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            while let Ok((chapter, page)) = jobs.recv() {
+                let result = store
+                    .update_progress(chapter, page)
+                    .and_then(|()| store.snapshot())
+                    .map_err(|e| format!("{e:#}"));
+                if done
+                    .send(ProgressResult {
+                        chapter,
+                        page,
+                        result,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                ctx.request_repaint();
+            }
+        });
+        Self {
+            tx: Some(tx),
+            rx,
+            handle: Some(handle),
+            pending: Vec::new(),
+            in_flight: None,
+            retry_at: 0.,
+        }
+    }
+
+    fn save(&mut self, chapter: u64, page: usize, now: f64) {
+        if self.in_flight == Some((chapter, page)) {
+            self.pending.retain(|(c, _)| *c != chapter);
+            return;
+        }
+        if let Some(entry) = self.pending.iter_mut().find(|(c, _)| *c == chapter) {
+            entry.1 = page;
+        } else {
+            self.pending.push((chapter, page));
+        }
+        self.dispatch(now);
+    }
+
+    fn poll(&mut self, now: f64) -> Vec<ProgressResult> {
+        let mut outcomes = Vec::new();
+        while let Ok(outcome) = self.rx.try_recv() {
+            if self.in_flight == Some((outcome.chapter, outcome.page)) {
+                self.in_flight = None;
+            }
+            if outcome.result.is_ok() {
+                self.retry_at = 0.;
+            } else {
+                if !self
+                    .pending
+                    .iter()
+                    .any(|(chapter, _)| *chapter == outcome.chapter)
+                {
+                    self.pending.insert(0, (outcome.chapter, outcome.page));
+                }
+                self.retry_at = now + SAVE_RETRY.as_secs_f64();
+            }
+            outcomes.push(outcome);
+        }
+        self.dispatch(now);
+        outcomes
+    }
+
+    fn dispatch(&mut self, now: f64) {
+        if self.in_flight.is_some() || now < self.retry_at {
+            return;
+        }
+        let Some(request) = self.pending.first().copied() else {
+            return;
+        };
+        if let Some(tx) = &self.tx
+            && tx.send(request).is_ok()
+        {
+            self.pending.remove(0);
+            self.in_flight = Some(request);
+        }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        if let Some(tx) = self.tx.take() {
+            for request in self.pending.drain(..) {
+                let _ = tx.send(request);
+            }
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
 
 pub(super) struct Reader {
     series: u64,
     chapter: u64,
     page: usize,
     saved: usize,
-    retry_at: f64,
     zoom: f32,
     // Distance in points from the top of the current webtoon page.
     offset: f32,
@@ -26,7 +140,6 @@ impl Reader {
         self.chapter = c.id;
         self.seek(c.page.clamp(1, (c.pages as usize).max(1)));
         self.saved = 0;
-        self.retry_at = 0.;
     }
 }
 
@@ -54,13 +167,33 @@ impl AppState {
             chapter: c.id,
             page: c.page.clamp(1, (c.pages as usize).max(1)),
             saved: 0,
-            retry_at: 0.,
             zoom: 1.,
             offset: 0.,
             wheel: 0.,
             fullscreen: false,
             hidden: false,
         });
+    }
+
+    pub(super) fn poll_progress(&mut self, ctx: &Context) {
+        let now = ctx.input(|i| i.time);
+        for outcome in self.progress.poll(now) {
+            match outcome.result {
+                Ok(library) => {
+                    self.revision = library.revision;
+                    self.data = Arc::new(library);
+                    if let Some(reader) = &mut self.reader
+                        && reader.chapter == outcome.chapter
+                    {
+                        reader.saved = outcome.page;
+                    }
+                }
+                Err(error) => {
+                    self.notify(format!("Failed to save progress. {error}"));
+                    ctx.request_repaint_after(SAVE_RETRY);
+                }
+            }
+        }
     }
 
     pub(super) fn show_reader(&mut self, ctx: &Context) {
@@ -188,17 +321,8 @@ impl AppState {
             r.fullscreen = !r.fullscreen;
             ctx.send_viewport_cmd(ViewportCommand::Fullscreen(r.fullscreen));
         }
-        if exit {
-            return;
-        }
         if bookmark {
             self.change(self.store.set_bookmark(c.id, !c.bookmark));
-        }
-        if let Some(i) = jump {
-            r.load(&s.chapters[i]);
-            self.reader = Some(r);
-            ctx.request_repaint();
-            return;
         }
         let mode = self.prefs.mode;
         let key = |k| ctx.input(|i| i.key_pressed(k));
@@ -283,18 +407,17 @@ impl AppState {
                 }
             });
         let now = ctx.input(|i| i.time);
-        if shown && r.page != r.saved && now >= r.retry_at {
-            match self.store.update_progress(c.id, r.page) {
-                Ok(()) => {
-                    self.refresh();
-                    r.saved = r.page;
-                }
-                Err(e) => {
-                    self.notify(format!("Failed to save progress. {e}"));
-                    r.retry_at = now + SAVE_RETRY.as_secs_f64();
-                    ctx.request_repaint_after(SAVE_RETRY);
-                }
-            }
+        if shown && r.page != r.saved {
+            self.progress.save(c.id, r.page, now);
+        }
+        if exit {
+            return;
+        }
+        if let Some(i) = jump {
+            r.load(&s.chapters[i]);
+            self.reader = Some(r);
+            ctx.request_repaint();
+            return;
         }
         if let Some(right) = click {
             r.seek(turn(r.page, pages, right, mode));
@@ -394,5 +517,27 @@ fn mode_name(mode: Mode) -> &'static str {
 pub(super) fn modes(ui: &mut Ui, mode: &mut Mode) {
     for value in [Mode::Ltr, Mode::Rtl, Mode::Strip] {
         ui.selectable_value(mode, value, mode_name(value));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn returning_to_in_flight_page_drops_stale_pending_page() {
+        let (_jobs, _jobs_rx) = mpsc::channel::<(u64, usize)>();
+        let (_done, rx) = mpsc::channel::<ProgressResult>();
+        let mut progress = Progress {
+            tx: None,
+            rx,
+            handle: None,
+            pending: vec![(1, 3)],
+            in_flight: Some((1, 2)),
+            retry_at: 0.,
+        };
+        progress.save(1, 2, 0.);
+        assert!(progress.pending.is_empty());
+        assert_eq!(progress.in_flight, Some((1, 2)));
     }
 }

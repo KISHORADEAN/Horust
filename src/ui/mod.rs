@@ -82,6 +82,7 @@ struct AppState {
     filter: usize,
     images: Cache,
     reader: Option<reader::Reader>,
+    progress: reader::Progress,
     catalog: Catalog,
     extensions: extensions::State,
     work: Option<Work>,
@@ -109,6 +110,7 @@ impl App {
             .unwrap_or_default();
         theme(ctx, !prefs.light);
         fonts(ctx);
+        let progress = reader::Progress::new(store.clone(), ctx.clone());
         let mut inner = AppState {
             store,
             home,
@@ -124,6 +126,7 @@ impl App {
             filter: 0,
             images: Cache::new(ctx),
             reader: None,
+            progress,
             catalog: Catalog::default(),
             extensions: extensions::State::default(),
             work: None,
@@ -243,6 +246,7 @@ impl AppState {
     }
     fn poll(&mut self, ctx: &Context) {
         self.images.poll(ctx);
+        self.poll_progress(ctx);
         if self.last_check.elapsed() > Duration::from_secs(1) {
             self.last_check = Instant::now();
             if self.work.is_none() && self.extensions.local.as_mut().is_some_and(|s| s.stopped()) {

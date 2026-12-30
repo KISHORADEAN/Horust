@@ -171,12 +171,10 @@ fn failed_save_retries_after_backoff_without_turning_page() {
     app.open_chapter(s, &s.chapters[0]);
     let lock = rusqlite::Connection::open(home.join("library.db")).unwrap();
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
-    for _ in 0..100 {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while app.message.is_none() && Instant::now() < deadline {
         frame(&ctx, &mut app, vec![]);
-        if app.message.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(10));
     }
     assert!(
         app.message
@@ -205,7 +203,101 @@ fn failed_save_retries_after_backoff_without_turning_page() {
         },
         |ctx| app.render(ctx),
     );
-    assert_eq!(store.snapshot().unwrap().series[0].chapters[0].page, 1);
+    wait_for_page(&store, 0, 1);
+}
+
+fn wait_for_page(store: &Store, chapter: usize, page: usize) {
+    for _ in 0..500 {
+        if store.snapshot().unwrap().series[0].chapters[chapter].page == page {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!(
+        "chapter {chapter} page {page} was not saved; got {}",
+        store.snapshot().unwrap().series[0].chapters[chapter].page
+    );
+}
+
+#[test]
+fn pending_progress_survives_reader_close_under_contention() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let book = make_book(dir.path());
+    store.import(&book).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home.clone()).unwrap().inner;
+    let data = app.data.clone();
+    let s = &data.series[0];
+    let c = &s.chapters[0];
+    app.open_chapter(s, c);
+    until_page(&ctx, &mut app, 1);
+    wait_for_page(&store, 0, 1);
+    frame(&ctx, &mut app, vec![]);
+
+    let lock = rusqlite::Connection::open(home.join("library.db")).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    frame(&ctx, &mut app, press(Key::ArrowRight));
+    let started = Instant::now();
+    for _ in 0..100 {
+        frame(&ctx, &mut app, vec![]);
+        if matches!(app.images.page(c, 2), Some(Ok(_))) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "reader blocked on unsaved progress"
+    );
+    frame(&ctx, &mut app, press(Key::Escape));
+    assert!(app.reader.is_none());
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+    wait_for_page(&store, 0, 2);
+}
+
+#[test]
+fn pending_progress_survives_chapter_switch_under_contention() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let book = dir.path().join("Twilight Trail");
+    for title in ["Chapter 1", "Chapter 2"] {
+        let chapter = book.join(title);
+        fs::create_dir_all(&chapter).unwrap();
+        for page in 1..=2 {
+            image::RgbImage::new(15, 25)
+                .save(chapter.join(format!("{page}.png")))
+                .unwrap();
+        }
+    }
+    store.import(&book).unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home.clone()).unwrap().inner;
+    let data = app.data.clone();
+    let s = &data.series[0];
+    let c = &s.chapters[0];
+    app.open_chapter(s, c);
+    until_page(&ctx, &mut app, 1);
+    wait_for_page(&store, 0, 1);
+    frame(&ctx, &mut app, vec![]);
+
+    let lock = rusqlite::Connection::open(home.join("library.db")).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    frame(&ctx, &mut app, press(Key::ArrowRight));
+    for _ in 0..100 {
+        frame(&ctx, &mut app, vec![]);
+        if matches!(app.images.page(c, 2), Some(Ok(_))) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    click_text(&ctx, &mut app, "Next chapter");
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+    wait_for_page(&store, 0, 2);
 }
 
 #[test]

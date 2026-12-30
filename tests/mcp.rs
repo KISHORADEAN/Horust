@@ -445,3 +445,63 @@ fn mcp_write_during_import_lock_fails_without_change() -> anyhow::Result<()> {
     assert!(store.snapshot()?.series[0].chapters[0].bookmark);
     Ok(())
 }
+
+#[test]
+fn rejects_malformed_arguments_and_all_write_tools_in_read_only_mode() {
+    let temp = tempfile::tempdir().unwrap();
+    let writes = [
+        ("update_progress", json!({"chapter_id":1,"page":1})),
+        ("set_read", json!({"chapter_id":1,"read":true})),
+        ("set_bookmark", json!({"chapter_id":1,"bookmark":true})),
+        ("set_favorite", json!({"series_id":1,"favorite":true})),
+        ("set_category", json!({"series_id":1,"category":"Fiction"})),
+    ];
+    let mut requests = Vec::new();
+    let mut id = 1;
+    for (name, args) in &writes {
+        requests.push(call(id, name, args.clone()));
+        id += 1;
+    }
+    let malformed = [
+        Value::Null,
+        json!([]),
+        json!({"limit":1.5}),
+        json!({"limit":-1}),
+        json!({"limit":1,"path":"/tmp/secret"}),
+        json!({"limit":"1"}),
+    ];
+    for args in malformed {
+        requests.push(call(id, "history", args));
+        id += 1;
+    }
+    requests.push(call(id, "get_series", json!({})));
+    id += 1;
+    requests.push(call(id, "list_library", json!({})));
+    let replies = exchange(temp.path(), true, "2025-11-25", &requests);
+    for reply in &replies[1..1 + writes.len()] {
+        assert_eq!(reply["error"]["code"], -32602, "{reply}");
+    }
+    for reply in &replies[1 + writes.len()..replies.len() - 1] {
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+    }
+    assert_eq!(replies.last().unwrap()["result"]["isError"], false);
+
+    let malformed_writes = [
+        ("update_progress", json!({"chapter_id":1,"page":1.5})),
+        ("set_read", json!({"chapter_id":1,"read":"yes"})),
+        ("set_bookmark", json!({"chapter_id":1,"bookmark":1})),
+        ("set_favorite", json!({"series_id":1,"favorite":null})),
+        ("set_category", json!({"series_id":1,"category":5})),
+    ];
+    let mut requests = Vec::new();
+    for (name, args) in malformed_writes {
+        requests.push(call(id, name, args));
+        id += 1;
+    }
+    requests.push(call(id, "list_library", json!({})));
+    let replies = exchange(temp.path(), false, "2025-11-25", &requests);
+    for reply in &replies[1..replies.len() - 1] {
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+    }
+    assert_eq!(replies.last().unwrap()["result"]["isError"], false);
+}

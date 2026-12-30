@@ -152,7 +152,8 @@ fn next_category_id(tx: &Transaction<'_>) -> Result<u64> {
 }
 
 pub(super) fn connect(home: &Path) -> Result<Connection> {
-    let conn = Connection::open(home.join("library.db"))?;
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(home.join("library.db"), flags)?;
     conn.busy_timeout(Duration::from_millis(5000))?;
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
     Ok(conn)

@@ -7,7 +7,7 @@ use ring::{
 };
 use std::{
     fs::{self, File},
-    io::{self, Read, Seek, Write},
+    io::{Read, Seek, Write},
     net::TcpListener,
     path::{Component, Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -18,6 +18,77 @@ use tempfile::{NamedTempFile, tempdir_in};
 const RELEASE: &str = "v2.4.2373";
 const JAR: &str = "bin/Suwayomi-Server.jar";
 const MAX_ARCHIVE: u64 = 400 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+struct Limits {
+    entries: usize,
+    entry: u64,
+    total: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            entries: 50_000,
+            entry: 512 * 1024 * 1024,
+            total: 1024 * 1024 * 1024,
+        }
+    }
+}
+
+struct Budget {
+    limits: Limits,
+    entries: usize,
+    total: u64,
+}
+
+impl Budget {
+    fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            entries: 0,
+            total: 0,
+        }
+    }
+
+    fn entry(&mut self) -> Result<()> {
+        self.entries = self
+            .entries
+            .checked_add(1)
+            .context("Too many archive entries")?;
+        ensure!(
+            self.entries <= self.limits.entries,
+            "Too many archive entries"
+        );
+        Ok(())
+    }
+
+    fn copy(
+        &mut self,
+        reader: &mut impl Read,
+        writer: &mut impl Write,
+        progress: &Progress,
+    ) -> Result<()> {
+        let mut buf = [0u8; 64 * 1024];
+        let mut entry = 0u64;
+        loop {
+            progress.check()?;
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            let n = n as u64;
+            entry = entry.checked_add(n).context("Archive entry is too large")?;
+            ensure!(entry <= self.limits.entry, "Archive entry is too large");
+            let total = self.total.checked_add(n).context("Archive is too large")?;
+            ensure!(total <= self.limits.total, "Archive is too large");
+            self.total = total;
+            writer.write_all(&buf[..n as usize])?;
+        }
+        Ok(())
+    }
+}
+
 fn asset() -> Result<(&'static str, &'static str)> {
     use std::env::consts::{ARCH, OS};
     Ok(match (OS, ARCH) {
@@ -83,6 +154,15 @@ pub fn install_archive(home: &Path, file: &Path, progress: &Progress) -> Result<
     stage(home, File::open(file)?, progress)
 }
 fn stage(home: &Path, mut stream: impl Read, progress: &Progress) -> Result<()> {
+    stage_with_limits(home, &mut stream, progress, Limits::default())
+}
+
+fn stage_with_limits(
+    home: &Path,
+    mut stream: impl Read,
+    progress: &Progress,
+    limits: Limits,
+) -> Result<()> {
     let (name, hash) = asset()?;
     let mut file = tempfile::tempfile_in(home)?;
     let mut digest = digest::Context::new(&digest::SHA256);
@@ -106,22 +186,25 @@ fn stage(home: &Path, mut stream: impl Read, progress: &Progress) -> Result<()> 
     progress.status("Extracting Java and server…".into())?;
     file.rewind()?;
     let dir = tempdir_in(home)?;
+    let mut budget = Budget::new(limits);
     if name.ends_with(".zip") {
         let mut zip = zip::ZipArchive::new(file)?;
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i)?;
+            budget.entry()?;
             if entry.is_file() {
                 let path = entry.enclosed_name().context("Unsafe ZIP path")?;
-                copy_entry(dir.path(), &path, &mut entry, progress)?;
+                copy_entry(dir.path(), &path, &mut entry, progress, &mut budget)?;
             }
         }
     } else {
         let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
         for entry in tar.entries()? {
             let mut entry = entry?;
+            budget.entry()?;
             if entry.header().entry_type().is_file() {
                 let path = entry.path()?.into_owned();
-                copy_entry(dir.path(), &path, &mut entry, progress)?;
+                copy_entry(dir.path(), &path, &mut entry, progress, &mut budget)?;
             }
         }
     }
@@ -135,7 +218,13 @@ fn stage(home: &Path, mut stream: impl Read, progress: &Progress) -> Result<()> 
     Ok(())
 }
 
-fn copy_entry(dir: &Path, path: &Path, reader: &mut impl Read, progress: &Progress) -> Result<()> {
+fn copy_entry(
+    dir: &Path,
+    path: &Path,
+    reader: &mut impl Read,
+    progress: &Progress,
+    budget: &mut Budget,
+) -> Result<()> {
     progress.check()?;
     ensure!(
         path.components().all(|c| matches!(c, Component::Normal(_))),
@@ -150,7 +239,7 @@ fn copy_entry(dir: &Path, path: &Path, reader: &mut impl Read, progress: &Progre
     let out = dir.join(relative);
     fs::create_dir_all(out.parent().context("Invalid location")?)?;
     let mut file = File::create_new(&out)?;
-    io::copy(reader, &mut file)?;
+    budget.copy(reader, &mut file, progress)?;
     #[cfg(unix)]
     if relative.starts_with("jre/bin") || relative == Path::new("jre/lib/jspawnhelper") {
         use std::os::unix::fs::PermissionsExt;
@@ -281,5 +370,79 @@ impl Drop for Local {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_archive_entry_above_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let progress = Progress::default();
+        let limits = Limits {
+            entries: 10,
+            entry: 16,
+            total: 1024,
+        };
+        let mut budget = Budget::new(limits);
+        let mut reader = std::io::Cursor::new(vec![0u8; 17]);
+        let err = copy_entry(
+            dir.path(),
+            Path::new("pkg/jre/lib/example.jar"),
+            &mut reader,
+            &progress,
+            &mut budget,
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "Archive entry is too large");
+        assert_eq!(budget.total, 0);
+    }
+
+    #[test]
+    fn rejects_archive_above_total_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let progress = Progress::default();
+        let limits = Limits {
+            entries: 10,
+            entry: 16,
+            total: 10,
+        };
+        let mut budget = Budget::new(limits);
+        let mut first = std::io::Cursor::new(vec![1u8; 8]);
+        copy_entry(
+            dir.path(),
+            Path::new("pkg/jre/a"),
+            &mut first,
+            &progress,
+            &mut budget,
+        )
+        .unwrap();
+        let mut second = std::io::Cursor::new(vec![2u8; 8]);
+        let err = copy_entry(
+            dir.path(),
+            Path::new("pkg/jre/b"),
+            &mut second,
+            &progress,
+            &mut budget,
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "Archive is too large");
+        assert_eq!(budget.total, 8);
+    }
+
+    #[test]
+    fn rejects_archives_with_too_many_entries() {
+        let mut budget = Budget::new(Limits {
+            entries: 1,
+            entry: 16,
+            total: 16,
+        });
+        budget.entry().unwrap();
+        assert_eq!(
+            budget.entry().unwrap_err().to_string(),
+            "Too many archive entries"
+        );
     }
 }

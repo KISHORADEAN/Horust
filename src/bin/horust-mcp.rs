@@ -91,20 +91,50 @@ fn valid(args: &Value, schema: &Value) -> bool {
     let Some(fields) = args.as_object() else {
         return false;
     };
-    for key in schema["required"].as_array().unwrap() {
-        if !fields.contains_key(key.as_str().unwrap()) {
+    let Some(schema) = schema.as_object() else {
+        return false;
+    };
+    let Some(required) = schema.get("required").and_then(Value::as_array) else {
+        return false;
+    };
+    for key in required {
+        let Some(key) = key.as_str() else {
+            return false;
+        };
+        if !fields.contains_key(key) {
             return false;
         }
     }
+    let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+        return false;
+    };
     fields.iter().all(|(key, value)| {
-        let rule = &schema["properties"][key];
-        match rule["type"].as_str() {
+        let Some(rule) = properties.get(key).and_then(Value::as_object) else {
+            return false;
+        };
+        match rule.get("type").and_then(Value::as_str) {
             Some("string") => value.is_string(),
             Some("boolean") => value.is_boolean(),
-            Some("integer") => value.as_u64().is_some_and(|n| {
-                n >= rule["minimum"].as_u64().unwrap_or(0)
-                    && n <= rule["maximum"].as_u64().unwrap_or(u64::MAX)
-            }),
+            Some("integer") => {
+                let Some(n) = value.as_u64() else {
+                    return false;
+                };
+                let minimum = match rule.get("minimum") {
+                    Some(rule) => match rule.as_u64() {
+                        Some(n) => n,
+                        None => return false,
+                    },
+                    None => 0,
+                };
+                let maximum = match rule.get("maximum") {
+                    Some(rule) => match rule.as_u64() {
+                        Some(n) => n,
+                        None => return false,
+                    },
+                    None => u64::MAX,
+                };
+                n >= minimum && n <= maximum
+            }
             _ => false,
         }
     })
@@ -123,11 +153,27 @@ fn chapter(c: &Chapter) -> Value {
     "last_read":c.last_read,"read":c.read,"bookmark":c.bookmark,"added":c.added})
 }
 
+fn u64_arg(a: &Value, key: &str) -> anyhow::Result<u64> {
+    a.get(key)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| anyhow::anyhow!("Missing or invalid {key}"))
+}
+
+fn bool_arg(a: &Value, key: &str) -> anyhow::Result<bool> {
+    a.get(key)
+        .and_then(Value::as_bool)
+        .ok_or_else(|| anyhow::anyhow!("Missing or invalid {key}"))
+}
+
+fn str_arg<'a>(a: &'a Value, key: &str) -> anyhow::Result<&'a str> {
+    a.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("Missing or invalid {key}"))
+}
+
 fn execute(store: &Store, name: &str, a: &Value) -> anyhow::Result<Value> {
-    let limit = a["limit"].as_u64().unwrap_or(25) as usize;
-    let offset = usize::try_from(a["offset"].as_u64().unwrap_or(0))?;
-    let series_id = a["series_id"].as_u64().unwrap_or_default();
-    let chapter_id = a["chapter_id"].as_u64().unwrap_or_default();
+    let limit = a.get("limit").and_then(Value::as_u64).unwrap_or(25) as usize;
+    let offset = usize::try_from(a.get("offset").and_then(Value::as_u64).unwrap_or(0))?;
     match name {
         "list_library" => {
             let query = a["query"].as_str().unwrap_or_default().to_lowercase();
@@ -156,6 +202,7 @@ fn execute(store: &Store, name: &str, a: &Value) -> anyhow::Result<Value> {
             return Ok(json!({"total":total,"series":series}));
         }
         "get_series" => {
+            let series_id = u64_arg(a, "series_id")?;
             let library = store.snapshot()?;
             let s = library
                 .series
@@ -202,12 +249,16 @@ fn execute(store: &Store, name: &str, a: &Value) -> anyhow::Result<Value> {
             return Ok(json!({"total":total,"chapters":chapters}));
         }
         "update_progress" => {
-            store.update_progress(chapter_id, usize::try_from(a["page"].as_u64().unwrap())?)?
+            let chapter_id = u64_arg(a, "chapter_id")?;
+            let page = usize::try_from(u64_arg(a, "page")?)?;
+            store.update_progress(chapter_id, page)?
         }
-        "set_read" => store.set_read(chapter_id, a["read"].as_bool().unwrap())?,
-        "set_bookmark" => store.set_bookmark(chapter_id, a["bookmark"].as_bool().unwrap())?,
-        "set_favorite" => store.set_favorite(series_id, a["favorite"].as_bool().unwrap())?,
-        "set_category" => store.set_category(series_id, a["category"].as_str().unwrap())?,
+        "set_read" => store.set_read(u64_arg(a, "chapter_id")?, bool_arg(a, "read")?)?,
+        "set_bookmark" => {
+            store.set_bookmark(u64_arg(a, "chapter_id")?, bool_arg(a, "bookmark")?)?
+        }
+        "set_favorite" => store.set_favorite(u64_arg(a, "series_id")?, bool_arg(a, "favorite")?)?,
+        "set_category" => store.set_category(u64_arg(a, "series_id")?, str_arg(a, "category")?)?,
         _ => anyhow::bail!("Unknown tool"),
     }
     Ok(json!({"updated":true}))
