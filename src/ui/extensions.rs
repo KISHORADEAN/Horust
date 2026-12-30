@@ -343,7 +343,11 @@ impl State {
             let mut back = false;
             ui.horizontal(|ui| {
                 back = ui.button("‹  Back").clicked();
-                ui.strong(format!("{} installed extensions", packages.len()));
+                ui.strong(count_label(
+                    packages.len(),
+                    "installed extension",
+                    "installed extensions",
+                ));
             });
             ScrollArea::vertical().id_salt("installed").show(ui, |ui| {
                 for ext in packages {
@@ -373,8 +377,8 @@ impl State {
             note(
                 ui,
                 format!(
-                    "{} chapters  ·  Downloads are added to the library automatically.",
-                    chapters.len()
+                    "{}  ·  Downloads are added to the library automatically.",
+                    count_label(chapters.len(), "chapter", "chapters")
                 ),
             );
             ScrollArea::vertical()
@@ -482,9 +486,13 @@ impl State {
         action
     }
 }
+fn count_label(count: usize, singular: &str, plural: &str) -> String {
+    let label = if count == 1 { singular } else { plural };
+    format!("{count} {label}")
+}
 fn source_label(s: &Source) -> String {
     if s.id == "0" {
-        "Server local folder".into()
+        "Local folder on the server".into()
     } else {
         format!("{} ({})", s.name, s.lang.to_uppercase())
     }

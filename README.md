@@ -36,9 +36,34 @@ Horust is a community edition for reading comics on Windows, Linux, and macOS. T
 - Tools for reading the library, listing chapters, and progress; `--read-only` for read-only mode.
 - Ready-to-paste configuration from **Settings → Copy MCP config**.
 
+## Installation
+
+Download an installer or portable archive from [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases), or install via Homebrew on macOS. Every distribution bundles both `horust` (desktop app) and `horust-mcp` (local MCP server) side by side.
+
+**Windows**
+- **Installer**: `Horust-<version>-windows-x64-setup.exe` — per-user install to `%LOCALAPPDATA%\Programs\Horust` with a Start Menu shortcut and optional user `PATH` entry for `horust-mcp.exe`. Uninstalling leaves your library data in `%LOCALAPPDATA%\Horust` untouched.
+- **Portable**: `Horust-<version>-windows-x64.zip`.
+- The Windows installer and binaries are currently unsigned, so Windows SmartScreen may display an "Unknown publisher" warning on first run; click **More info → Run anyway** if you trust the release.
+- **WinGet** support is planned after the first stable release.
+
+**macOS**
+- **Homebrew**:
+  ```sh
+  brew tap KISHORADEAN/tap
+  brew install --cask horust
+  ```
+- **DMG / Portable**: `Horust-<version>-macos-universal.dmg` (drag `Horust.app` to Applications) or `Horust-<version>-macos-universal.zip`.
+- The macOS app is universal and ad-hoc signed, without Apple notarization yet. If Gatekeeper blocks it on first launch, open **System Settings → Privacy & Security**, scroll to the Security section, and click **Open Anyway** next to Horust.
+- `horust-mcp` is bundled inside `Horust.app/Contents/MacOS/horust-mcp` (and linked onto `PATH` automatically when installed with Homebrew).
+
+**Linux**
+- **Debian/Ubuntu**: `horust_<version>_amd64.deb` (`sudo apt install ./horust_<version>_amd64.deb`), installing `/usr/bin/horust` and `/usr/bin/horust-mcp`.
+- **AppImage**: `Horust-<version>-linux-x86_64.AppImage` (`chmod +x` and run). Because an AppImage mounts to an ephemeral temporary directory on each launch, configure MCP clients using `/usr/bin/horust-mcp` (from `.deb`), the portable `.tar.gz`, or an extracted AppImage (`--appimage-extract`) so the `command` path stays stable.
+- **Portable**: `Horust-<version>-linux-x64.tar.gz`.
+
 ## Getting started
 
-1. **Extract the package** into a single folder: `horust.exe` (Windows), `./horust` (Linux), or `Horust.app` (macOS). The macOS package is universal and ad-hoc signed; there is no Apple notarization or Windows publisher signature yet.
+1. **Install or extract Horust** using one of the packages above.
 2. **Import comics**: drag CBZ, ZIP, or series folders into the window. For multiple series, choose **Import collection**.
 3. **Read**: click a cover to select a chapter, save a category, or add a favorite. The number on the cover shows unfinished chapters. **Rescan** looks for new chapters in already-imported series.
 4. Open **Catalog**, enter an OPDS 1.2 feed URL, and click **Connect**. Use **Open** to browse subcatalogs and **Download** to save archives to the library. Basic login requires HTTPS or localhost. The app keeps credentials in memory for the current session.

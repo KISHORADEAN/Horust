@@ -111,7 +111,7 @@ fn real_android_extension_to_offline_reader() -> Result<()> {
     let source = api
         .sources()?
         .into_iter()
-        .find(|s| s.name == "Test Desktop")
+        .find(|s| s.name == "Desktop Test")
         .expect("APK not loaded");
     assert_eq!(source.lang, "id");
     let book = &api.search(&source.id, "Path", 1)?.manga_list[0];

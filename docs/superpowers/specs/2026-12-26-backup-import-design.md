@@ -331,7 +331,7 @@ thread (`launch`) from the UI.
    - While `is_importing()`: every path that opens a chapter is refused (shelf "Continue reading" and
      the resume banner, detail "Continue reading" / "Start reading" / chapter rows, History rows, Updates
      rows, and `open_chapter` itself as the single guard) and shows
-     `Import in progress. Read after it finishes.` The buttons are drawn disabled.
+     `Import is running. Read after it finishes.` The buttons are drawn disabled.
    - While `is_importing()`: every other library-mutating control is also disabled (detail
      read/bookmark/favorite toggles, category toggles and "Add category", remove, and the
      import/rescan/update actions), so the app originates no library write at all during an
@@ -462,7 +462,7 @@ On `Store::open(home)`:
   `Backup imported: 128 series, 4,210 chapters. 3 records skipped.` Errors (fatal import failures)
   appear in the notice area and no panel replaces the previous one.
 - **Reader blocking:** `AppState` marks import jobs; `open_chapter` and its callers check
-  `is_importing()` and show `Import in progress. Read after it finishes.` while it is true.
+  `is_importing()` and show `Import is running. Read after it finishes.` while it is true.
   The import action is disabled while the reader is open. Covered by a UI state test.
 - **Shelf and detail:** categories become membership. The shelf dropdown filters by one selected
   category as now. Detail shows every category as a selectable toggle (assigned ones selected),
@@ -472,7 +472,7 @@ On `Store::open(home)`:
 - **Remote chapters:** shown in the series detail, in Updates, and in History (History keeps
   listing every chapter with `last_read > 0`, imported remote entries included) like any
   chapter, with the label "Not downloaded". They cannot be opened; clicking shows the notice
-  `This chapter has no local file yet.` Their "Done" and "Bookmark" buttons still work.
+  `This chapter has no local file yet.` The "Finished" or "Not yet" button and the "Bookmark" button still work.
   "Continue reading", the resume banner, and the reader's previous/next chapter navigation consider
   only chapters with local files; a History row for a remote chapter stays visible and only its
   click is refused. Badges and counts include remote chapters, because that is the library
@@ -581,7 +581,7 @@ backup stays out of the repo.
    written.
 6. While a large import is running (or with an import forced slow in a debug build), try to open a
    chapter or click a library control: it is refused/disabled with
-   `Import in progress. Read after it finishes.`; no page-turn save failure appears; after the
+   `Import is running. Read after it finishes.`; no page-turn save failure appears; after the
    import commits, reading and saving work.
 
 A failure in any step reopens this design or blocks 1.1 from being called done. No real backup is

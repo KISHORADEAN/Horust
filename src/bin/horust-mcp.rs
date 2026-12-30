@@ -34,49 +34,49 @@ fn tools(read_only: bool) -> Vec<Value> {
     );
     add(
         "get_series",
-        "Get series details, categories, chapters and reading progress. Chapters with available false are remote and cannot open locally.",
+        "Get series details, categories, chapters and reading progress. A chapter with available set to false has no local file.",
         json!({"series_id":id}),
         &["series_id"],
         true,
     );
     add(
         "history",
-        "List recently opened chapters, newest first.",
+        "List chapters with a recorded last-read time, newest first.",
         json!({}),
         &[],
         true,
     );
     add(
         "update_progress",
-        "Save a one-based page. Last page completes the chapter.",
+        "Save a page number starting at 1 for a local chapter. Saving the last page marks the chapter as read.",
         json!({"chapter_id":id,"page":id}),
         &["chapter_id", "page"],
         false,
     );
     add(
         "set_read",
-        "Mark chapter read or reset progress if false.",
+        "Mark a chapter as read. Set read to false to reset progress and clear its reading history.",
         json!({"chapter_id":id,"read":boolean}),
         &["chapter_id", "read"],
         false,
     );
     add(
         "set_bookmark",
-        "Set chapter bookmark.",
+        "Set or clear a chapter bookmark.",
         json!({"chapter_id":id,"bookmark":boolean}),
         &["chapter_id", "bookmark"],
         false,
     );
     add(
         "set_favorite",
-        "Set series favorite status.",
+        "Add a series to favorites or remove it.",
         json!({"series_id":id,"favorite":boolean}),
         &["series_id", "favorite"],
         false,
     );
     add(
         "set_category",
-        "Set series category, replacing existing assignments with one category. Empty string clears it.",
+        "Replace all categories for a series with one category. An empty string clears all assignments.",
         json!({"series_id":id,"category":string}),
         &["series_id", "category"],
         false,
