@@ -1,4 +1,5 @@
 pub mod library;
+pub mod mcp;
 pub mod opds;
 pub mod suwayomi;
 pub use library::*;
