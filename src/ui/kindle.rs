@@ -464,7 +464,8 @@ impl State {
                     {
                         volume.back = Some(path);
                     }
-                    if let Some(path) = &volume.back {
+                    let back_path = volume.back.clone();
+                    if let Some(path) = &back_path {
                         if ui.button("Remove back cover").clicked() {
                             volume.back = None;
                         }
