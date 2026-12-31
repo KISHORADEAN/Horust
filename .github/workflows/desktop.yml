@@ -116,7 +116,6 @@ jobs:
 
   prepare:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -126,11 +125,18 @@ jobs:
           path: release-assets
           merge-multiple: true
       - name: Verify the matrix and generate package metadata
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
         run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          fi
           chmod +x release-assets/horust-linux-x64.AppImage
-          python3 scripts/release.py check "$GITHUB_REF_NAME"
-          python3 scripts/release.py generate "$GITHUB_REF_NAME"
-          python3 scripts/release.py validate "$GITHUB_REF_NAME"
+          python3 scripts/release.py check "$tag"
+          python3 scripts/release.py generate "$tag"
+          python3 scripts/release.py validate "$tag"
           ruby -c metadata/tap/Casks/horust.rb
           ruby -ryaml -e 'ARGV.each { |f| YAML.safe_load_file(f) }' metadata/winget/manifests/k/KISHORADEAN/Horust/*/*.yaml
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -143,6 +149,7 @@ jobs:
 
   winget:
     needs: prepare
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-2025
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -157,7 +164,7 @@ jobs:
 
   release:
     needs: [prepare, winget]
-    if: vars.HORUST_PUBLISH == 'true' && github.repository == 'KISHORADEAN/Horust'
+    if: startsWith(github.ref, 'refs/tags/v') && vars.HORUST_PUBLISH == 'true' && github.repository == 'KISHORADEAN/Horust'
     runs-on: ubuntu-24.04
     environment: release
     permissions:

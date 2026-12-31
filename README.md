@@ -39,7 +39,7 @@ Horust is a community edition for reading comics on Windows, Linux, and macOS. T
 
 ## Installation
 
-Check [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases) for published builds. The names below describe the release pipeline. The first public release and package-manager repositories are pending. Each full package includes the reader and `horust-mcp`. Keep your library and settings in the user data directory when replacing or removing the application.
+Check [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases) for published builds. The first public release and package manifests are pending. Each full package includes the reader and `horust-mcp`. Keep your library and settings in the user data directory when replacing or removing the application.
 
 ### macOS
 
@@ -47,7 +47,7 @@ Open `Horust-macos-universal.dmg` and drag **Horust.app** to Applications. For a
 
 The build is ad hoc signed. Apple notarization is pending, so Gatekeeper may block it. Verify the file against its release checksum with `shasum -a 256 -c Horust-macos-universal.dmg.sha256`.
 
-**Homebrew** commands for the planned tap, after publication and verification.
+**Homebrew** commands for use after the [tap](https://github.com/KISHORADEAN/homebrew-tap) publishes a verified Cask.
 
 ```sh
 brew tap KISHORADEAN/tap
@@ -62,7 +62,7 @@ Run `Horust-windows-x64-setup.exe` for the per-user installer. Choose the option
 
 Extract `Horust-windows-x64-portable.zip` to a folder and launch `horust.exe`. Keep `horust-mcp.exe` beside it. Compare `Get-FileHash -Algorithm SHA256 .\Horust-windows-x64-setup.exe` against its checksum file.
 
-**Scoop** commands for the planned bucket, after publication.
+**Scoop** commands for use after the [bucket](https://github.com/KISHORADEAN/scoop-bucket) publishes a verified manifest.
 
 ```powershell
 scoop bucket add horust https://github.com/KISHORADEAN/scoop-bucket

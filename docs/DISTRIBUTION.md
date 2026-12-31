@@ -5,7 +5,7 @@ The package version comes from `Cargo.toml`. Release assets have stable names un
 ## Release checklist
 
 1. Build on a feature branch. Run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` and `python3 scripts/test_release.py`. The native jobs in `desktop.yml` run on branch pushes. They build and exercise the packages on disposable hosts.
-2. Check the resulting binaries and the installer logs. The macOS runner needs Xcode and both Rust targets. Windows needs MSVC and Inno Setup 6. Ubuntu 24.04 needs dpkg, apt-utils, GnuPG, desktop-file-utils, the pinned AppImage tool and its runtime. The workflow verifies the AppImage downloads by SHA-256.
+2. Check the resulting binaries and installer logs. Download the `verified-release` artifact from the branch run to inspect the full set and generated manifests before tagging. The macOS runner needs Xcode and both Rust targets. Windows needs MSVC and Inno Setup 6. Ubuntu 24.04 needs dpkg, apt-utils, GnuPG, desktop-file-utils, the pinned AppImage tool and its runtime. The workflow verifies the AppImage downloads by SHA-256.
 3. Set up the publisher repositories and environments below. Keep `HORUST_PUBLISH` unset until this is complete. Restrict publishing environments to protected version tags and require reviewers. Protect tags and limit tag creation to maintainers. Use dedicated fine-grained tokens with repository contents write access for each target and read access to Horust releases.
 4. Release an approved commit with a new `vMAJOR.MINOR.PATCH` tag matching Cargo.toml and Cargo.lock. Do not reuse an existing release tag. The workflow checks all eleven artifacts, generates manifests and validates WinGet before publishing. GitHub Release creation starts as a draft. The job downloads that draft and compares it against the locally validated hashes before publishing it.
 5. Each package repository receives one non-forced ref update. The publisher checks the stable release and its asset digests again. The final job reports each publisher's status. If one fails, inspect the run, fix the credentials or repository configuration, and rerun only the failed jobs. Confirm that the release is still the latest before retrying. GitHub cannot update independent repositories as a single transaction.
@@ -26,17 +26,17 @@ The generator produces the Cask, Scoop manifest, and WinGet manifests under `met
 
 ## Publisher setup
 
-Create three public repositories under KISHORADEAN. Initialize each with a first commit. Configure `tap`, `scoop`, and `apt` as protected GitHub Actions environments. Each environment needs its own `HORUST_REPOSITORY_TOKEN`. The `release` environment uses the workflow token for the Horust release. The repository variable `HORUST_PUBLISH=true` enables publication. Pull requests and branch builds run without publisher credentials.
+The three public repositories are initialized under KISHORADEAN. The `release`, `tap`, `scoop`, and `apt` environments require owner review and allow only `v*` tags. Each package environment needs its own `HORUST_REPOSITORY_TOKEN`. The `release` environment uses the workflow token for the Horust release. Set the repository variable `HORUST_PUBLISH=true` only after provisioning credentials and verifying the release configuration. Pull requests and branch builds run without publisher credentials.
 
 - **Homebrew** uses `homebrew-tap` on `main` with `Casks/horust.rb`. The Cask installs the universal DMG and links both programs. The standalone MCP downloads are for users who only need the server.
 - **Scoop** uses `scoop-bucket` on `main` with `bucket/horust.json`. The ZIP root includes the version. Horust stores its user files outside the Scoop installation, so upgrades and removals preserve them.
-- **APT** uses `horust-apt` with a dedicated `gh-pages` branch published from its root. Configure Pages and verify the HTTPS endpoint before advertising it. The publisher retains earlier versioned packages for cached indexes.
+- **APT** uses `horust-apt` with a dedicated `gh-pages` branch published from its root. The HTTPS landing page is live. Check the signing key, repository metadata and client installation before advertising the repository. The publisher retains earlier versioned packages for cached indexes.
 
 Use a dedicated offline GPG signing identity for APT. Provision an export of the signing subkey in the `apt` environment secret `HORUST_APT_SIGNING_KEY`. The unattended job needs a signing subkey usable without a password prompt. Store the full uppercase primary key fingerprint in `HORUST_APT_FINGERPRINT` in that environment. Keep the primary private key offline. The script creates and verifies `InRelease` and `Release.gpg` using a temporary keyring. Publish the fingerprint independently through a trusted channel. Rotate the key before expiry and communicate the replacement fingerprint.
 
 ### APT client verification
 
-The intended Pages URL is `https://kishoradean.github.io/horust-apt`. Use this procedure only after the endpoint and independent fingerprint are verified. It checks the key before installation.
+The Pages URL is `https://kishoradean.github.io/horust-apt`. Wait for signed packages and an independently published fingerprint before using this procedure. It checks the key before installation.
 
 ```sh
 set -eu
