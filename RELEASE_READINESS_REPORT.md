@@ -43,11 +43,11 @@ However, **complete public distribution is not ready**:
 | Working tree before audit | clean (no modified/untracked source) |
 | `main` | `8bdc8a95152e09435ecd78f93128f12b2726684e` (merge of PR #4) |
 | Branch relationship | branch contains `main` plus distribution work; no conflicting/divergent `main` changes; the audit did not merge or modify `main` |
-| Recent commits | 7 commits ahead of `main`: `0f583d0` scoped Homebrew Cask trust; `bfe05d8` merge current main; `f1bcc92` Scoop metadata/GUI executable; `0d4871a` verify complete matrix/document publishers; `73569b2` initialize isolated Scoop core; `2d1be88` document release/signing requirements/validate Windows managers; `9aa2704` build verified packages and gate metadata on release validation |
-| Diff `main..HEAD` | 21 files, +1099/−199; distribution-related only; no unrelated source modifications |
+| Recent commits | At the audited commit `0f583d0`: 7 commits ahead of `main` — `0f583d0` scoped Homebrew Cask trust; `bfe05d8` merge current main; `f1bcc92` Scoop metadata/GUI executable; `0d4871a` verify complete matrix/document publishers; `73569b2` initialize isolated Scoop core; `2d1be88` document release/signing requirements/validate Windows managers; `9aa2704` build verified packages and gate metadata on release validation |
+| Diff `main..HEAD` | At the audited commit `0f583d0`: 21 files, +1099/−199; distribution-related only; no unrelated source modifications. The audit docs commit `68b3884` adds the two reports and doc corrections (4 files), not part of the audited source. |
 | Build outputs | `dist/`, `metadata/`, `release-assets/`, `target/` are gitignored |
 | Authoritative release set | `release-assets/` (23 files: 11 assets + 11 sidecars + `SHA256SUMS.txt`) |
-| Stale `dist/` | ignored worktree `dist/` contains older/legacy MihonDesktop and 0.3.1 zips from 2026-12-27/28; it is not the 0.3.1 release set and was not used for publication |
+| Stale `dist/` | ignored worktree `dist/` contains an older partial 14-file set (including a `Horust.app` directory, dated 2026-12-31 17:29/20:23) with sizes that differ from `release-assets/`; it is not the 0.3.1 release set and was not used for publication |
 | `metadata/` | 5 generated files (Cask, Scoop manifest, 3 WinGet manifests); identical to the CI `verified-release/metadata` |
 
 The audit did not overwrite unrelated work. Other worktrees/repos checked were clean: `Horust` @ `8bdc8a9`, `Horust-mcp-automation` @ `3bdba78`, `Horust-volume-epub` @ `538a378`. The `Horust-distribution` worktree is the only one with distribution work.
@@ -60,7 +60,7 @@ This is a pipeline-stage distinction, not a broken path:
 - The `prepare` job downloads the per-platform artifacts into `release-assets/` and runs `release.py check/generate/validate` against the merged set.
 - The `release`/`packages` jobs consume `release-assets/`/`verified-release`.
 
-The local worktree `dist/` is stale and ignored; the audit uses `release-assets/` and the CI artifact. The test scripts' `dist/` assumption is correct for the build job, not a release-path bug.
+The local worktree `dist/` is an older partial 14-file set with different sizes and is ignored; the audit uses `release-assets/` and the CI artifact. The test scripts' `dist/` assumption is correct for the build job, not a release-path bug.
 
 ### 2.3 Generated metadata
 
@@ -334,6 +334,6 @@ The audit did not perform these actions. They are owner-approved release/publish
 - `RELEASE_READINESS_REPORT.md` (this file)
 - `CLI_DISTRIBUTION_REPORT.md`
 
-Both are in `/Users/pradikta/Software-Project/Horust-distribution/` on `feat/complete-distribution`, added locally; they were not pushed. The audit's source commit remains `0f583d054737c7cb3d9e405fbf2737b1bd22fbcb`; the audit docs/reports are additional local commits/working-tree files.
+Both are in `/Users/pradikta/Software-Project/Horust-distribution/` on `feat/complete-distribution`, added in local commits (first docs commit `68b3884`, plus follow-up clarification if applicable); they were not pushed. The audited source commit remains `0f583d054737c7cb3d9e405fbf2737b1bd22fbcb` (7 commits ahead of `main`); the audit docs/reports are additional local commits and are not part of the audited source.
 
 **Bottom line:** the distribution implementation is sound and the core artifacts are ready for owner review, but this is not a complete public distribution yet. The exact next gate is owner approval, credential provisioning, a merge/tag, an approved live release/package run, and the signing/Intel/Android/WinGet decisions documented above.
