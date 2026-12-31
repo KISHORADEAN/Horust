@@ -31,13 +31,16 @@ try {
     & $cli update horust
     if ($LASTEXITCODE -ne 0) { throw 'Scoop upgrade failed' }
     $current = Join-Path $env:SCOOP 'apps/horust/current'
-    if ((Get-Content "$current/manifest.json" -Raw | ConvertFrom-Json).version -ne $version) {
+    if ((Get-Content "$current/scoop-manifest.json" -Raw | ConvertFrom-Json).version -ne $version) {
         throw 'Scoop version mismatch'
     }
     if ((& "$shims/horust-mcp.exe" --version) -ne "horust-mcp $version") { throw 'MCP version mismatch' }
-    if ((& "$shims/horust.exe" --version) -ne "horust $version") { throw 'GUI version mismatch' }
+    # Scoop launches GUI shims asynchronously. Check the shim and capture the app output directly.
+    if (!(Test-Path "$shims/horust.exe")) { throw 'Missing Horust shim' }
+    python -c "import pathlib,sys; sys.path.insert(0, 'scripts'); from check_package import check_gui_flags; check_gui_flags(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))" "$current/horust.exe" "$env:RUNNER_TEMP/horust-cli-profile"
+    if ($LASTEXITCODE -ne 0) { throw 'GUI version or help check failed' }
     & $cli uninstall horust
-    if ($LASTEXITCODE -ne 0 -or (Test-Path "$current/horust.exe")) { throw 'Scoop uninstall failed' }
+    if ($LASTEXITCODE -ne 0 -or (Test-Path "$current/horust.exe") -or (Test-Path "$shims/horust.exe") -or (Test-Path "$shims/horust-mcp.exe")) { throw 'Scoop uninstall failed' }
     if ((Get-Content $marker) -ne 'preserve') { throw 'Scoop changed profile data' }
 } finally {
     Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
