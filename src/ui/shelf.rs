@@ -561,6 +561,16 @@ impl AppState {
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.checkbox(&mut self.marked, "Bookmarked only");
+                if ui
+                    .add_enabled(
+                        ready && s.chapters.iter().any(|c| c.path.is_some()),
+                        Button::new("Send to Kindle"),
+                    )
+                    .clicked()
+                {
+                    self.go(Tab::Kindle);
+                    self.kindle.select(s);
+                }
             });
         });
         let chapters = s

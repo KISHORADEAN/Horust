@@ -21,6 +21,7 @@ struct Info {
     title: String,
     writer: String,
     summary: String,
+    volume: String,
 }
 
 fn natural(a: &str, b: &str) -> Ordering {
@@ -321,4 +322,47 @@ impl Chapter {
         let file = index.pages.get(page - 1).context("Page not found")?.clone();
         decode(&index.read(file, MAX_IMAGE)?)
     }
+}
+
+pub(crate) fn volume(path: &Path) -> Result<Option<u32>> {
+    let mut index = Index::open(path)?;
+    let info = index.info(&mut Vec::new());
+    Ok(info.volume.trim().parse::<u32>().ok().filter(|n| *n > 0))
+}
+
+pub(crate) fn source_cover(series: &Series) -> Result<Option<DynamicImage>> {
+    let Some(path) = &series.path else {
+        return Ok(None);
+    };
+    let mut index = Index::open(path)?;
+    let Some(file) = index.cover.take() else {
+        return Ok(None);
+    };
+    Ok(Some(decode(&index.read(file, MAX_IMAGE)?)?))
+}
+
+pub(crate) fn visit_pages(
+    chapter: &Chapter,
+    mut visit: impl FnMut(usize, DynamicImage) -> Result<()>,
+) -> Result<()> {
+    let mut index = Index::open(
+        chapter
+            .path
+            .as_deref()
+            .context("Chapter is not downloaded.")?,
+    )?;
+    ensure!(
+        index.pages.len() == chapter.pages as usize,
+        "Chapter changed. Rescan the library before exporting."
+    );
+    for i in 0..index.pages.len() {
+        let file = index.pages[i].clone();
+        let bytes = index.read(file, MAX_IMAGE)?;
+        visit(
+            i,
+            decode(&bytes)
+                .with_context(|| format!("Invalid image in {} on page {}", chapter.name, i + 1))?,
+        )?;
+    }
+    Ok(())
 }

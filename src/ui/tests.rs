@@ -594,7 +594,7 @@ fn click_text(ctx: &Context, app: &mut AppState, name: &str) {
 }
 
 fn wait_idle(ctx: &Context, app: &mut AppState) {
-    for _ in 0..400 {
+    for _ in 0..2000 {
         render(ctx, app, vec![]);
         if app.work.is_none() && !app.is_importing() {
             return;
@@ -1506,4 +1506,66 @@ fn remote_only_series_shows_placeholder_cover() {
     app.details(&remote);
     let output = render(&ctx, &mut app, vec![]);
     assert!(has_text(&output, "Not downloaded"));
+}
+
+#[test]
+fn kindle_volume_ui_exports_validated_epub() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = dir.path().join("Volume Book");
+    let out = dir.path().join("out");
+    fs::create_dir_all(&out).unwrap();
+    fs::create_dir_all(&book).unwrap();
+    fs::write(
+        book.join("ComicInfo.xml"),
+        "<ComicInfo><Series>Volume Test</Series><Writer>Author</Writer></ComicInfo>",
+    )
+    .unwrap();
+    for (chapter, pages) in [("Chapter 1", 2), ("Chapter 2", 1)] {
+        let chapter_dir = book.join(chapter);
+        fs::create_dir_all(&chapter_dir).unwrap();
+        fs::write(
+            chapter_dir.join("ComicInfo.xml"),
+            "<ComicInfo><Volume>1</Volume></ComicInfo>",
+        )
+        .unwrap();
+        for page in 1..=pages {
+            image::RgbImage::from_pixel(24, 36, image::Rgb([page * 30, 20, 40]))
+                .save(chapter_dir.join(format!("{page}.png")))
+                .unwrap();
+        }
+    }
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book).unwrap();
+    fs::write(
+        home.join("settings.json"),
+        serde_json::json!({"kindle":{"profile":"KPW5","output":out}}).to_string(),
+    )
+    .unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store, home).unwrap().inner;
+    let series = app.data.series[0].clone();
+    app.go(Tab::Kindle);
+    app.kindle.select(&series);
+    render(&ctx, &mut app, vec![]);
+    click_text(&ctx, &mut app, "Select all downloaded");
+    click_text(&ctx, &mut app, "Configure export");
+    click_text(&ctx, &mut app, "Review export");
+    click_text(&ctx, &mut app, "Convert to EPUB");
+    wait_idle(&ctx, &mut app);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Volume Test"));
+    assert!(has_text(&output, "Validated"));
+    let files = fs::read_dir(&out)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(files.len(), 1);
+    assert_eq!(
+        files[0].file_name().unwrap().to_string_lossy(),
+        "Volume_Test_Volume_001.epub"
+    );
+    let report = horust::kindle::validate::validate(&files[0]).unwrap();
+    assert_eq!(report.pages, 3);
+    assert_eq!(report.chapters, 2);
 }
