@@ -48,7 +48,7 @@ Check [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases) for publ
 
 ### macOS
 
-Open `Horust-macos-universal.dmg` and drag **Horust.app** to Applications. For a portable copy, extract `Horust-macos-universal.zip`. Both support Apple Silicon and Intel. Replace the app to update it. Remove the app bundle to uninstall. The data directory is `~/Library/Application Support/Horust`.
+Open `Horust-macos-universal.dmg` and drag **Horust.app** to Applications. For a portable copy, extract `Horust-macos-universal.zip`. Builds include both Apple Silicon and Intel slices; Intel runtime execution is not verified here. Replace the app to update it. Remove the app bundle to uninstall. The data directory is `~/Library/Application Support/Horust`.
 
 The build is ad hoc signed. Apple notarization is pending, so Gatekeeper may block it. Verify the file against its release checksum with `shasum -a 256 -c Horust-macos-universal.dmg.sha256`.
 
@@ -87,7 +87,7 @@ The initial native target is Ubuntu 24.04. Check the checksum using `sha256sum -
 
 For an AppImage, run `chmod +x horust-linux-x64.AppImage` and then `./horust-linux-x64.AppImage`. For a portable folder, extract `horust-linux-x64.tar.gz` and run `./horust` from the extracted directory. Use the portable server or Debian package for a permanent MCP path. Remove the downloaded file or extracted folder to uninstall. The default library is under `$XDG_DATA_HOME/Horust` or `~/.local/share/Horust`.
 
-The signed APT repository requires a published key and verified fingerprint. See [APT setup and validation](docs/DISTRIBUTION.md#apt-client-verification).
+The signed APT repository is not published yet; when available, it requires a published key and verified fingerprint. See [APT setup and validation](docs/DISTRIBUTION.md#apt-client-verification).
 
 ### Standalone command line
 

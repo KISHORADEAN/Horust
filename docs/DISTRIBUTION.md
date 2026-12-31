@@ -12,7 +12,7 @@ The package version comes from `Cargo.toml`. Release assets have stable names un
 
 ### Local verification
 
-Use a clean output directory. For a native release build use `cargo build --release --locked` followed by `python3 scripts/package.py PLATFORM --installer` with the appropriate platform name. For macOS add `--intel target/x86_64-apple-darwin/release` after building the Intel slice. For Linux, set `APPIMAGETOOL` and `APPIMAGE_RUNTIME` to the verified paths. Use `python3 scripts/check_package.py` to check all packages. Run `bash scripts/linux_test.sh` and `python scripts/windows_test.py` only on disposable native machines. Both install and remove software.
+Use a clean output directory. For a native release build use `cargo build --release --locked` followed by `python3 scripts/package.py PLATFORM --installer` with the appropriate platform name. For macOS add `--intel target/x86_64-apple-darwin/release` after building the Intel slice. For Linux, set `APPIMAGETOOL` and `APPIMAGE_RUNTIME` to the verified paths. Use `python3 scripts/check_package.py` to check all packages. Run `bash scripts/linux_test.sh` and `python scripts/windows_test.py` only on disposable native machines. Both install and remove software. The metadata scripts require Python 3.11+ (they use `tomllib`); CI uses Python 3.13.
 
 For a full set of validated assets, place the archives and sidecars in `release-assets/`. Run the following from the project root with the actual tag.
 
@@ -26,11 +26,11 @@ The generator produces the Cask, Scoop manifest, and WinGet manifests under `met
 
 ## Publisher setup
 
-The three public repositories are initialized under KISHORADEAN. The `release`, `tap`, `scoop`, and `apt` environments require owner review and allow only `v*` tags. Each package environment needs its own `HORUST_REPOSITORY_TOKEN`. The `release` environment uses the workflow token for the Horust release. Set the repository variable `HORUST_PUBLISH=true` only after provisioning credentials and verifying the release configuration. Pull requests and branch builds run without publisher credentials.
+The three public repositories exist under KISHORADEAN as README-only placeholders; no package metadata has been published. The `release`, `tap`, `scoop`, and `apt` environments require owner review and allow only `v*` tags. Each package environment needs its own `HORUST_REPOSITORY_TOKEN`. The `release` environment uses the workflow token for the Horust release. Set the repository variable `HORUST_PUBLISH=true` only after provisioning credentials and verifying the release configuration. Pull requests and branch builds run without publisher credentials.
 
 - **Homebrew** uses `homebrew-tap` on `main` with `Casks/horust.rb`. The Cask installs the universal DMG and links both programs. The standalone MCP downloads are for users who only need the server.
 - **Scoop** uses `scoop-bucket` on `main` with `bucket/horust.json`. The ZIP root includes the version. Horust stores its user files outside the Scoop installation, so upgrades and removals preserve them.
-- **APT** uses `horust-apt` with a dedicated `gh-pages` branch published from its root. The HTTPS landing page is live. Check the signing key, repository metadata and client installation before advertising the repository. The publisher retains earlier versioned packages for cached indexes.
+- **APT** uses `horust-apt` with a dedicated `gh-pages` branch published from its root. The HTTPS landing page is live but currently serves only this placeholder README; no repository metadata has been published. Check the signing key, repository metadata and client installation before advertising the repository. The publisher retains earlier versioned packages for cached indexes.
 
 Use a dedicated offline GPG signing identity for APT. Provision an export of the signing subkey in the `apt` environment secret `HORUST_APT_SIGNING_KEY`. The unattended job needs a signing subkey usable without a password prompt. Store the full uppercase primary key fingerprint in `HORUST_APT_FINGERPRINT` in that environment. Keep the primary private key offline. The script creates and verifies `InRelease` and `Release.gpg` using a temporary keyring. Publish the fingerprint independently through a trusted channel. Rotate the key before expiry and communicate the replacement fingerprint.
 
