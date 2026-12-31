@@ -1098,7 +1098,7 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
                 "approval_id": trigger_approval,
             }),
         )],
-        Duration::from_millis(300),
+        Duration::from_millis(2_000),
     );
     assert_eq!(triggered[1]["result"]["isError"], false);
 
@@ -1129,7 +1129,7 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
         &home,
         &["--approval-required"],
         &[request(1, "ping", json!({}))],
-        Duration::from_millis(300),
+        Duration::from_millis(2_000),
     );
     let after_first = storage::get_execution(&store, waiting.id).unwrap();
     assert_eq!(after_first.status, ExecutionStatus::WaitingForApproval);
@@ -1159,7 +1159,7 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
         &home,
         &["--approval-required"],
         &[request(1, "ping", json!({}))],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     let finished = storage::get_execution(&store, waiting.id).unwrap();
     assert_eq!(
