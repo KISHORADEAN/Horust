@@ -54,8 +54,11 @@ The build is ad hoc signed. Apple notarization is pending, so Gatekeeper may blo
 
 **Homebrew** commands for use after the [tap](https://github.com/KISHORADEAN/homebrew-tap) publishes a verified Cask.
 
+Homebrew 6 and later require explicit trust for third-party Casks. Review the published Cask before trusting it. The command below trusts only Horust. For earlier Homebrew versions, skip the trust command.
+
 ```sh
 brew tap KISHORADEAN/tap
+brew trust --cask KISHORADEAN/tap/horust
 brew install --cask horust
 brew upgrade --cask horust
 brew uninstall --cask horust
