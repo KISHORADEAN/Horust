@@ -7,7 +7,7 @@ cask "horust" do
   name "Horust"
   desc "Desktop manga reader and local MCP server"
   homepage "https://github.com/KISHORADEAN/Horust"
-  depends_on macos: ">= :big_sur"
+  depends_on macos: :big_sur
 
   app "Horust.app"
   binary "#{appdir}/Horust.app/Contents/MacOS/horust", target: "horust"

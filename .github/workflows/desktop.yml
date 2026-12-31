@@ -72,6 +72,32 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/linux_test.sh
       - run: python scripts/check_package.py
+      - name: Generate Windows metadata from the verified installer and ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = "v" + (python -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['version'])")
+          python scripts/release.py windows $tag --assets dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test a local Scoop bucket
+        if: runner.os == 'Windows'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ScoopInstaller/Scoop
+          ref: fdd8f6a77e42e9650a53b0a6f033b92f263e6dc5
+          path: scoop-cli
+          persist-credentials: false
+      - name: Test Scoop install, upgrade and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/scoop_test.ps1
+      - name: Validate WinGet on native Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $manifest = (Get-ChildItem metadata/winget/manifests/k/KISHORADEAN/Horust -Directory).FullName
+          winget validate --manifest $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check metadata generator against fixtures
         if: runner.os == 'Linux'
         run: python scripts/test_release.py
@@ -101,6 +127,7 @@ jobs:
           merge-multiple: true
       - name: Verify the matrix and generate package metadata
         run: |
+          chmod +x release-assets/horust-linux-x64.AppImage
           python3 scripts/release.py check "$GITHUB_REF_NAME"
           python3 scripts/release.py generate "$GITHUB_REF_NAME"
           python3 scripts/release.py validate "$GITHUB_REF_NAME"
@@ -130,7 +157,7 @@ jobs:
 
   release:
     needs: [prepare, winget]
-    if: vars.HORUST_PUBLISH == 'true'
+    if: vars.HORUST_PUBLISH == 'true' && github.repository == 'KISHORADEAN/Horust'
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -145,6 +172,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/release.py validate "$GITHUB_REF_NAME"
+          git fetch --unshallow origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
           gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --draft --generate-notes
           gh release download "$GITHUB_REF_NAME" --dir verified
           python3 scripts/release.py validate "$GITHUB_REF_NAME" --assets verified

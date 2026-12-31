@@ -30,7 +30,8 @@ class ReleaseTests(unittest.TestCase):
             (self.assets / (name + ".sha256")).write_text(f"{release.digest(path)}  {name}\n")
 
     def test_manifest_identity(self):
-        release.generate(self.assets, self.meta, self.tag)
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
         release.validate(self.assets, self.meta, self.tag)
         scoop = self.meta / "scoop/bucket/horust.json"
         data = json.loads(scoop.read_text())
@@ -62,7 +63,8 @@ class ReleaseTests(unittest.TestCase):
             publish.check_release(self.tag, self.assets)
 
     def test_single_non_forced_ref_update(self):
-        release.generate(self.assets, self.meta, self.tag)
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
         responses = [{"object": {"sha": "old"}}, {"tree": {"sha": "base"}}, {"sha": "blob"},
                      {"sha": "updated"}, {"sha": "commit"}, {}]
         with patch.object(publish, "api", side_effect=responses) as api:

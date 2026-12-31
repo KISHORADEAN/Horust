@@ -90,7 +90,7 @@ def build_linux_installers(binaries_dir, temp_dir):
     (deb_root / "DEBIAN").mkdir(parents=True)
     docs = deb_root / "usr/share/doc/horust"
     docs.mkdir(parents=True)
-    for doc in ("LICENSE", "NOTICE", "README.md", "docs/MCP.md"):
+    for doc in ("LICENSE", "NOTICE", "README.md", "docs/MCP.md", "docs/DISTRIBUTION.md"):
         shutil.copy2(doc, docs / Path(doc).name)
     for program in ("horust", "horust-mcp"):
         target = deb_root / "usr/bin" / program
@@ -157,7 +157,7 @@ def build_linux_installers(binaries_dir, temp_dir):
 with tempfile.TemporaryDirectory(dir=out) as temp:
     root = Path(temp) / name
     root.mkdir()
-    for doc in ["LICENSE", "NOTICE", "README.md", "docs/MCP.md"]:
+    for doc in ["LICENSE", "NOTICE", "README.md", "docs/MCP.md", "docs/DISTRIBUTION.md"]:
         (root / doc).parent.mkdir(exist_ok=True)
         shutil.copyfile(doc, root / doc)
     binaries = root

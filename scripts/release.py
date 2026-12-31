@@ -59,15 +59,28 @@ def generate(folder, dest, tag):
     v = version(tag)
     sums = hashes(folder)
     base = f"{PROJECT}/releases/download/{tag}"
-    with ZipFile(folder / PORTABLE) as archive:
-        root = f"Horust-{v}-windows-x64"
-        if not all(f"{root}/{name}.exe" in archive.namelist() for name in ("horust", "horust-mcp")):
-            raise ValueError("Scoop extract directory does not match the portable ZIP")
     template = (ROOT / "packaging/homebrew/horust.rb").read_text()
     cask = template.replace("@VERSION@", v).replace("@DMG_SHA256@", sums[DMG])
     if "@" in cask or f'  sha256 "{sums[DMG]}"' not in cask or f'  version "{v}"' not in cask:
         raise ValueError("Invalid Homebrew cask")
     save(dest / "tap/Casks/horust.rb", cask)
+    windows_metadata(folder, dest, tag)
+    save(folder / "SHA256SUMS.txt", "".join(f"{sums[x]}  {x}\n" for x in sorted(sums)))
+    print(f"Generated metadata for {tag} from {len(sums)} verified assets")
+
+
+def windows_metadata(folder, dest, tag):
+    v = version(tag)
+    base = f"{PROJECT}/releases/download/{tag}"
+    sums = {}
+    for name in [PORTABLE, SETUP]:
+        verify_sha256(folder / name)
+        check(folder / name)
+        sums[name] = digest(folder / name)
+    with ZipFile(folder / PORTABLE) as archive:
+        root = f"Horust-{v}-windows-x64"
+        if not all(f"{root}/{name}.exe" in archive.namelist() for name in ("horust", "horust-mcp")):
+            raise ValueError("Scoop extract directory does not match the portable ZIP")
     scoop = {
         "version": v, "description": "Desktop manga reader and local MCP server",
         "homepage": PROJECT, "license": "Apache-2.0",
@@ -108,8 +121,6 @@ Installers:
         Publisher: Horust Contributors
         ProductCode: '{{8E9A7B2C-4F1D-4C6A-9E3B-1A5D7F8C2E40}}_is1'
 """)
-    save(folder / "SHA256SUMS.txt", "".join(f"{sums[x]}  {x}\n" for x in sorted(sums)))
-    print(f"Generated metadata for {tag} from {len(sums)} verified assets")
 
 
 def validate(folder, dest, tag):
@@ -143,13 +154,15 @@ def validate(folder, dest, tag):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("version", "generate", "validate", "check"))
+    parser.add_argument("command", choices=("version", "generate", "validate", "check", "windows"))
     parser.add_argument("tag")
     parser.add_argument("--assets", type=Path, default=Path("release-assets"))
     parser.add_argument("--metadata", type=Path, default=Path("metadata"))
     args = parser.parse_args()
     if args.command == "version":
         print(version(args.tag))
+    elif args.command == "windows":
+        windows_metadata(args.assets, args.metadata, args.tag)
     elif args.command == "check":
         version(args.tag)
         hashes(args.assets)
