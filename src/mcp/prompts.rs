@@ -227,10 +227,11 @@ pub fn get(store: &Store, name: &str, args: &Value) -> Result<Value> {
             Ok(message(text))
         }
         "review-approvals" => {
-            let approvals = automation::storage::list_pending_approvals(store)?;
+            let approvals = automation::storage::list_pending_approvals(store, 100, 0)?;
+            let total = automation::storage::pending_approval_count(store)?;
             let views: Vec<_> = approvals.iter().map(approval_view).collect();
             let text = format!(
-                "Pending Horust approval requests (read-only data):\n{}\n\n\
+                "Pending Horust approval requests ({total} total, showing up to 100, read-only data):\n{}\n\n\
                  Approvals are bound to one tool and its exact arguments, expire, and are single-use. \
                  An agent cannot approve them. Ask the operator to review and decide with the local \
                  terminal command `horust-mcp --approve <id>` or `horust-mcp --deny <id>`.",
@@ -334,7 +335,7 @@ pub fn get(store: &Store, name: &str, args: &Value) -> Result<Value> {
                 .filter(|e| e.status == automation::ExecutionStatus::Failed)
                 .map(execution_view)
                 .collect();
-            let approvals = automation::storage::list_pending_approvals(store)?;
+            let approvals = automation::storage::pending_approval_count(store)?;
             let text = format!(
                 "Horust library maintenance report (read-only data):\n\
                  - Uncategorized series (up to 25): {:?}\n\
@@ -343,14 +344,15 @@ pub fn get(store: &Store, name: &str, args: &Value) -> Result<Value> {
                  Identify maintenance actions. Destructive actions (`remove_from_library`, `reset_reading_progress`) require operator approval.",
                 uncategorized,
                 serde_json::to_string_pretty(&failed_execs)?,
-                approvals.len()
+                approvals
             );
             Ok(message(text))
         }
         "horust_operator" => {
             let workflows = automation::storage::list_workflows(store)?;
             let executions = automation::storage::list_executions(store, 10, 0)?;
-            let approvals = automation::storage::list_pending_approvals(store)?;
+            let approvals = automation::storage::list_pending_approvals(store, 100, 0)?;
+            let pending_approvals = automation::storage::pending_approval_count(store)?;
             let pending_events = automation::storage::pending_event_count(store)?;
             let enabled = workflows.iter().filter(|w| w.enabled).count();
             let text = format!(
@@ -358,7 +360,7 @@ pub fn get(store: &Store, name: &str, args: &Value) -> Result<Value> {
                  - Workflows: {} total ({} enabled)\n\
                  - Recent executions (latest 10): {}\n\
                  - Pending events in outbox: {}\n\
-                 - Pending approvals ({}): {}\n\
+                 - Pending approvals ({pending_approvals} total, showing up to 100): {}\n\
                  Approvals must be decided by an operator via `horust-mcp --approve <id>`, `horust-mcp --deny <id>`, or the Desktop UI Approval Center.",
                 workflows.len(),
                 enabled,
@@ -366,7 +368,6 @@ pub fn get(store: &Store, name: &str, args: &Value) -> Result<Value> {
                     &executions.iter().map(execution_view).collect::<Vec<_>>()
                 )?,
                 pending_events,
-                approvals.len(),
                 serde_json::to_string_pretty(
                     &approvals.iter().map(approval_view).collect::<Vec<_>>()
                 )?

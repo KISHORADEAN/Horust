@@ -983,3 +983,390 @@ fn read_only_mode_cannot_be_bypassed_even_with_valid_approval_id() {
         ApprovalStatus::Approved
     );
 }
+
+#[test]
+fn read_only_mode_never_runs_engine_or_expires_approvals() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    let store = Store::open(home.clone()).unwrap();
+    store
+        .import(&book(temp.path(), "Read Only Side Effects"))
+        .unwrap();
+    storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "read-only engine guard".into(),
+            description: String::new(),
+            trigger: Trigger::Event {
+                event: automation::EventType::BookAdded,
+            },
+            actions: vec![Action::UpdateBookMetadata {
+                series_id: None,
+                title: Some("Mutated by read-only".into()),
+                author: None,
+                description: None,
+            }],
+            timeout_ms: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(storage::pending_event_count(&store).unwrap(), 1);
+    let stale = storage::request_approval(
+        &store,
+        "remove_from_library",
+        &json!({"series_id": 1}),
+        1,
+    )
+    .unwrap();
+    thread::sleep(Duration::from_millis(15));
+
+    let r = exchange(
+        &home,
+        &["--read-only"],
+        &[
+            call(1, "list_pending_approvals", json!({})),
+            request(2, "ping", json!({})),
+        ],
+        Duration::from_millis(400),
+    );
+    assert_eq!(r[1]["result"]["isError"], false);
+    assert_eq!(r[2]["result"], json!({}));
+    assert_eq!(
+        store.snapshot().unwrap().series[0].title,
+        "Read Only Side Effects"
+    );
+    assert_eq!(storage::pending_event_count(&store).unwrap(), 1);
+    assert_eq!(storage::execution_count(&store).unwrap(), 0);
+    assert_eq!(
+        storage::get_approval(&store, stale.id).unwrap().status,
+        ApprovalStatus::Pending
+    );
+}
+
+#[test]
+fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    let store = Store::open(home.clone()).unwrap();
+    store
+        .import(&book(temp.path(), "Planted Workflow"))
+        .unwrap();
+    let series_id = store.snapshot().unwrap().series[0].id;
+    let workflow = storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "planted in default mode".into(),
+            description: String::new(),
+            trigger: Trigger::Event {
+                event: automation::EventType::CategoryCreated,
+            },
+            actions: vec![
+                Action::UpdateBookMetadata {
+                    series_id: None,
+                    title: Some("Planted Overwrite".into()),
+                    author: None,
+                    description: None,
+                },
+                Action::AddCategory {
+                    series_id: None,
+                    name: "PlantedCat".into(),
+                },
+            ],
+            timeout_ms: None,
+        },
+    )
+    .unwrap();
+
+    let requested = exchange_empty(
+        &home,
+        &["--approval-required"],
+        &[call(
+            1,
+            "add_category",
+            json!({"series_id": series_id, "name": "SeedCat"}),
+        )],
+    );
+    let trigger_approval = requested[1]["result"]["structuredContent"]["approval_id"]
+        .as_u64()
+        .unwrap();
+    storage::decide_approval(&store, trigger_approval, true).unwrap();
+    let triggered = exchange(
+        &home,
+        &["--approval-required"],
+        &[call(
+            1,
+            "add_category",
+            json!({
+                "series_id": series_id,
+                "name": "SeedCat",
+                "approval_id": trigger_approval,
+            }),
+        )],
+        Duration::from_millis(300),
+    );
+    assert_eq!(triggered[1]["result"]["isError"], false);
+
+    let executions = storage::list_executions(&store, 10, 0).unwrap();
+    assert_eq!(executions.len(), 1, "expected one workflow execution");
+    let waiting = &executions[0];
+    assert_eq!(waiting.workflow_id, workflow.id);
+    assert_eq!(
+        waiting.status,
+        ExecutionStatus::WaitingForApproval,
+        "writing workflow action ran without approval: {:?}",
+        waiting.error
+    );
+    assert_eq!(waiting.steps[0].status, automation::StepStatus::WaitingForApproval);
+    assert_eq!(
+        store.snapshot().unwrap().series[0].title,
+        "Planted Workflow"
+    );
+    let pending = storage::list_pending_approvals(&store, 100, 0).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].tool, "update_book_metadata");
+
+    storage::decide_approval(&store, pending[0].id, true).unwrap();
+    let _ = exchange(
+        &home,
+        &["--approval-required"],
+        &[request(1, "ping", json!({}))],
+        Duration::from_millis(300),
+    );
+    let after_first = storage::get_execution(&store, waiting.id).unwrap();
+    assert_eq!(after_first.status, ExecutionStatus::WaitingForApproval);
+    assert_eq!(after_first.steps[0].status, automation::StepStatus::Completed);
+    assert_eq!(
+        after_first.steps[1].status,
+        automation::StepStatus::WaitingForApproval
+    );
+    assert_eq!(
+        store.snapshot().unwrap().series[0].title,
+        "Planted Overwrite"
+    );
+    let snapshot = store.snapshot().unwrap();
+    assert_eq!(snapshot.category_names(&snapshot.series[0]), vec!["SeedCat"]);
+    let pending = storage::list_pending_approvals(&store, 100, 0).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].tool, "add_category");
+
+    storage::decide_approval(&store, pending[0].id, true).unwrap();
+    let _ = exchange(
+        &home,
+        &["--approval-required"],
+        &[request(1, "ping", json!({}))],
+        Duration::from_millis(400),
+    );
+    let finished = storage::get_execution(&store, waiting.id).unwrap();
+    assert_eq!(
+        finished.status,
+        ExecutionStatus::Completed,
+        "{:?}",
+        finished.error
+    );
+    assert_eq!(
+        storage::get_approval(&store, pending[0].id).unwrap().status,
+        ApprovalStatus::Consumed
+    );
+    let snapshot = store.snapshot().unwrap();
+    assert_eq!(
+        snapshot.category_names(&snapshot.series[0]),
+        vec!["SeedCat", "PlantedCat"]
+    );
+}
+
+#[test]
+fn default_mode_gates_set_read_false_like_reset_reading_progress() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book(temp.path(), "Set Read Gate")).unwrap();
+    let chapter = store.snapshot().unwrap().series[0].chapters[0].id;
+
+    let first = exchange_empty(
+        &home,
+        &[],
+        &[
+            call(1, "set_read", json!({"chapter_id": chapter, "read": true})),
+            call(2, "set_read", json!({"chapter_id": chapter, "read": false})),
+            call(3, "get_reading_progress", json!({"chapter_id": chapter})),
+        ],
+    );
+    assert_eq!(first[1]["result"]["isError"], false);
+    assert!(store.snapshot().unwrap().series[0].chapters[0].read);
+    assert_eq!(
+        first[2]["result"]["isError"], true,
+        "set_read(false) applied without approval: {:?}",
+        first[2]
+    );
+    assert_eq!(
+        first[2]["result"]["structuredContent"]["approval_required"],
+        true
+    );
+    let approval_id = first[2]["result"]["structuredContent"]["approval_id"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(
+        first[3]["result"]["structuredContent"]["read"], true,
+        "set_read(false) mutated before approval"
+    );
+    let pending = storage::list_pending_approvals(&store, 100, 0).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].tool, "set_read");
+
+    storage::decide_approval(&store, approval_id, true).unwrap();
+    let applied = exchange_empty(
+        &home,
+        &[],
+        &[call(
+            1,
+            "set_read",
+            json!({"chapter_id": chapter, "read": false, "approval_id": approval_id}),
+        )],
+    );
+    assert_eq!(applied[1]["result"]["isError"], false, "{:?}", applied[1]);
+    assert!(!store.snapshot().unwrap().series[0].chapters[0].read);
+    assert_eq!(
+        storage::get_approval(&store, approval_id).unwrap().status,
+        ApprovalStatus::Consumed
+    );
+}
+
+#[test]
+fn approval_listing_is_paginated() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    let store = Store::open(home.clone()).unwrap();
+    for i in 0..5 {
+        storage::request_approval(
+            &store,
+            "set_read",
+            &json!({"chapter_id": 1, "read": false, "request": i}),
+            60_000,
+        )
+        .unwrap();
+    }
+    let r = exchange_empty(
+        &home,
+        &["--read-only"],
+        &[
+            call(1, "list_pending_approvals", json!({"limit": 2, "offset": 1})),
+            call(2, "list_pending_approvals", json!({"limit": 2, "offset": 4})),
+            call(3, "list_pending_approvals", json!({"limit": 0, "offset": 0})),
+            request(4, "tools/list", json!({})),
+        ],
+    );
+    assert_eq!(r[1]["result"]["isError"], false, "{:?}", r[1]);
+    let first = &r[1]["result"]["structuredContent"];
+    assert_eq!(first["total"], 5);
+    let approvals = first["approvals"].as_array().unwrap();
+    assert_eq!(approvals.len(), 2);
+    assert_eq!(approvals[0]["approval_id"], 2);
+    assert_eq!(approvals[1]["approval_id"], 3);
+    assert_eq!(
+        r[2]["result"]["structuredContent"]["approvals"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(r[3]["result"]["isError"], true);
+    let tool = r[4]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "list_pending_approvals")
+        .unwrap();
+    assert_eq!(tool["inputSchema"]["properties"]["limit"]["maximum"], 100);
+}
+
+#[cfg(unix)]
+fn run_with_pty_stdin(home: &Path, args: &[String]) -> std::process::Output {
+    use std::ffi::{CStr, CString};
+    use std::os::fd::FromRawFd;
+    unsafe {
+        let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+        assert!(master >= 0, "posix_openpt failed");
+        assert_eq!(libc::grantpt(master), 0, "grantpt failed");
+        assert_eq!(libc::unlockpt(master), 0, "unlockpt failed");
+        let name = libc::ptsname(master);
+        assert!(!name.is_null(), "ptsname failed");
+        let slave_name = CStr::from_ptr(name).to_string_lossy().into_owned();
+        let slave_path = CString::new(slave_name).unwrap();
+        let slave = libc::open(slave_path.as_ptr(), libc::O_RDWR | libc::O_NOCTTY);
+        assert!(slave >= 0, "open slave pty failed");
+        let master_file = fs::File::from_raw_fd(master);
+        let slave_file = fs::File::from_raw_fd(slave);
+        let output = Command::new(env!("CARGO_BIN_EXE_horust-mcp"))
+            .args(args)
+            .env("HORUST_HOME", home)
+            .stdin(Stdio::from(slave_file))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        drop(master_file);
+        output
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_approve_shows_full_workflow_trigger_and_actions() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book(temp.path(), "CLI Approval Book")).unwrap();
+    let series_id = store.snapshot().unwrap().series[0].id;
+    let workflow = storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "CLI execute workflow".into(),
+            description: String::new(),
+            trigger: Trigger::Event {
+                event: automation::EventType::ChapterCompleted,
+            },
+            actions: vec![
+                Action::AddCategory {
+                    series_id: Some(series_id),
+                    name: "CliPrefix-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx".into(),
+                },
+                Action::UpdateBookMetadata {
+                    series_id: Some(series_id),
+                    title: Some("Cli Hidden Tail Title".into()),
+                    author: None,
+                    description: None,
+                },
+                Action::SetCategory {
+                    series_id: Some(series_id),
+                    category: "CliHiddenTail".into(),
+                },
+            ],
+            timeout_ms: None,
+        },
+    )
+    .unwrap();
+    let approval = storage::request_approval(
+        &store,
+        "execute_workflow",
+        &json!({"workflow_id": workflow.id}),
+        60_000,
+    )
+    .unwrap();
+
+    let output = run_with_pty_stdin(&home, &["--approve".into(), approval.id.to_string()]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "stderr: {stderr}");
+    assert!(stdout.contains("Approval 1 is now approved."), "{stdout}");
+    assert!(stdout.contains("execute_workflow"), "{stdout}");
+    assert!(stdout.contains("\"workflow_id\":1"), "{stdout}");
+    assert!(stdout.contains("chapter_completed"), "{stdout}");
+    assert!(stdout.contains("update_book_metadata"), "{stdout}");
+    assert!(stdout.contains("Cli Hidden Tail Title"), "{stdout}");
+    assert!(stdout.contains("set_category"), "{stdout}");
+    assert!(stdout.contains("CliHiddenTail"), "{stdout}");
+    assert_eq!(
+        storage::get_approval(&store, approval.id).unwrap().status,
+        ApprovalStatus::Approved
+    );
+}

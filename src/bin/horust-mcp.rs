@@ -51,10 +51,20 @@ fn admin(approve: bool, id: &str) -> anyhow::Result<()> {
     ensure!(id > 0, "Invalid approval ID");
     let store = Store::open(horust::home()?).map_err(|_| anyhow::anyhow!("Cannot open library"))?;
     let approval = storage::decide_approval(&store, id, approve)?;
+    let workflow = if approval.tool == "execute_workflow" {
+        approval
+            .arguments
+            .get("workflow_id")
+            .and_then(Value::as_u64)
+            .and_then(|workflow_id| storage::get_workflow(&store, workflow_id).ok())
+    } else {
+        None
+    };
     println!(
-        "Approval {} is now {}.",
+        "Approval {} is now {}.\n{}",
         approval.id,
-        approval.status.as_str()
+        approval.status.as_str(),
+        approval.operation_text(workflow.as_ref())
     );
     Ok(())
 }

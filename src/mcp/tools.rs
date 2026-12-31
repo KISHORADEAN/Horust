@@ -87,7 +87,11 @@ fn legacy_catalog() -> Vec<ToolSpec> {
     add(
         "set_read",
         "Mark chapter read or reset progress if false.",
-        json!({"chapter_id":id,"read":boolean}),
+        json!({
+            "chapter_id": id,
+            "read": boolean,
+            "approval_id": {"type":"integer","minimum":1}
+        }),
         &["chapter_id", "read"],
         false,
     );
@@ -279,12 +283,10 @@ fn new_catalog() -> Vec<ToolSpec> {
         "List persisted library events, newest first.",
         json!({}),
     ));
-    tools.push(new_tool(
+    tools.push(read_paginated_tool(
         "list_pending_approvals",
-        "List pending approvals. Does not approve anything.",
-        json!({"type":"object","properties":{},"required":[],"additionalProperties":false}),
-        true,
-        PermissionLevel::ReadOnly,
+        "List pending approvals, oldest first. Does not approve anything.",
+        json!({}),
     ));
     tools.push(new_tool(
         "remove_from_library",
@@ -713,9 +715,10 @@ pub fn call_tool(store: &Store, name: &str, a: &Value) -> Result<Value> {
             }))
         }
         "list_pending_approvals" => {
-            let approvals = automation::storage::list_pending_approvals(store)?;
+            let approvals = automation::storage::list_pending_approvals(store, limit, offset)?;
+            let total = automation::storage::pending_approval_count(store)?;
             Ok(json!({
-                "total": approvals.len(),
+                "total": total,
                 "approvals": approvals.iter().map(approval_view).collect::<Vec<_>>(),
             }))
         }
@@ -758,6 +761,9 @@ pub fn workflow_catalog() -> Value {
             "actions": automation::MAX_ACTIONS,
             "timeout_ms": automation::MAX_TIMEOUT_MS,
             "event_depth": automation::MAX_EVENT_DEPTH,
+            "workflows_per_event": automation::MAX_WORKFLOWS_PER_EVENT,
+            "queued_executions": automation::MAX_QUEUED_EXECUTIONS,
+            "pending_approvals": automation::MAX_PENDING_APPROVALS,
         }
     })
 }

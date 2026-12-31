@@ -116,7 +116,10 @@ impl App {
         theme(ctx, !prefs.light);
         fonts(ctx);
         let progress = reader::Progress::new(store.clone(), ctx.clone());
-        let engine = horust::library::automation::WorkflowEngine::start(store.clone())?;
+        let engine = horust::library::automation::WorkflowEngine::start(
+            store.clone(),
+            horust::library::automation::PermissionLevel::ControlledWrite,
+        )?;
         let mut inner = AppState {
             store,
             home,

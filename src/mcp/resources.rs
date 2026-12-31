@@ -198,8 +198,10 @@ fn read_executions(store: &Store) -> Result<Value> {
 }
 
 fn read_approvals(store: &Store) -> Result<Value> {
-    let approvals = automation::storage::list_pending_approvals(store)?;
+    let approvals = automation::storage::list_pending_approvals(store, 100, 0)?;
+    let total = automation::storage::pending_approval_count(store)?;
     Ok(json!({
+        "total": total,
         "approvals": approvals.iter().map(approval_view).collect::<Vec<_>>(),
     }))
 }
@@ -297,7 +299,7 @@ pub fn read(store: &Store, uri: &str) -> Result<Value> {
             let executions_total = automation::storage::execution_count(store)?;
             let events_total = automation::storage::event_count(store)?;
             let pending_events = automation::storage::pending_event_count(store)?;
-            let pending_approvals = automation::storage::list_pending_approvals(store)?.len();
+            let pending_approvals = automation::storage::pending_approval_count(store)?;
             Ok(json!({
                 "server": "horust-mcp",
                 "version": env!("CARGO_PKG_VERSION"),

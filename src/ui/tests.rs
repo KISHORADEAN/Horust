@@ -1789,3 +1789,97 @@ fn automation_cancel_active_execution_and_surface_background_errors() {
     assert!(app.automation.last_error.is_some());
     assert!(has_text(&output, "Automation error:"));
 }
+
+#[test]
+fn automation_approval_center_shows_full_workflow_trigger_and_actions() {
+    use horust::library::automation::{
+        Action, EventType, NewWorkflow, Trigger, storage,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let book = make_book(dir.path());
+    store.import(&book).unwrap();
+    let series_id = store.snapshot().unwrap().series[0].id;
+
+    let wf = storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "Execute Workflow Tail".into(),
+            description: String::new(),
+            trigger: Trigger::Event {
+                event: EventType::ChapterCompleted,
+            },
+            actions: vec![
+                Action::AddCategory {
+                    series_id: Some(series_id),
+                    name: "ExecuteFlowPrefix-xxxxxxxxxxxxxxxxxxxx".into(),
+                },
+                Action::AddCategory {
+                    series_id: Some(series_id),
+                    name: "ExecuteFlowPrefix-yyyyyyyyyyyyyyyyyyyy".into(),
+                },
+                Action::UpdateBookMetadata {
+                    series_id: Some(series_id),
+                    title: Some("ExecuteFlowTailTitle".into()),
+                    author: None,
+                    description: None,
+                },
+                Action::SetCategory {
+                    series_id: Some(series_id),
+                    category: "ExecuteFlowTailCategory".into(),
+                },
+            ],
+            timeout_ms: None,
+        },
+    )
+    .unwrap();
+    storage::request_approval(
+        &store,
+        "execute_workflow",
+        &serde_json::json!({"workflow_id": wf.id}),
+        60_000,
+    )
+    .unwrap();
+
+    let long_description = "description-".repeat(40);
+    let register_arguments = serde_json::json!({
+        "name": "Register Workflow Tail",
+        "description": long_description,
+        "trigger": {"type": "event", "event": "book_completed"},
+        "actions": [
+            {"type": "add_category", "series_id": series_id, "name": "RegisterFlowPrefix-xxxxxxxxxxxxxxxxxxxx"},
+            {"type": "add_category", "series_id": series_id, "name": "RegisterFlowPrefix-yyyyyyyyyyyyyyyyyyyy"},
+            {"type": "update_book_metadata", "series_id": series_id, "title": "RegisterFlowTailTitle", "author": null, "description": null},
+            {"type": "set_category", "series_id": series_id, "category": "RegisterFlowTailCategory"}
+        ],
+        "timeout_ms": 30000
+    });
+    assert!(register_arguments.to_string().chars().count() > 300);
+    storage::request_approval(&store, "register_workflow", &register_arguments, 60_000).unwrap();
+
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    app.go(Tab::Automation);
+    let output = until_automation_loaded(&ctx, &mut app);
+    assert_eq!(app.automation.pending_approvals.len(), 2);
+
+    assert!(
+        has_text(&output, "chapter_completed"),
+        "execute_workflow trigger hidden"
+    );
+    assert!(
+        has_text(&output, "ExecuteFlowTailTitle")
+            && has_text(&output, "ExecuteFlowTailCategory")
+            && has_text(&output, "update_book_metadata")
+            && has_text(&output, "set_category"),
+        "execute_workflow actions hidden"
+    );
+    assert!(
+        has_text(&output, "book_completed")
+            && has_text(&output, "RegisterFlowTailTitle")
+            && has_text(&output, "RegisterFlowTailCategory"),
+        "register_workflow trigger/actions truncated"
+    );
+}

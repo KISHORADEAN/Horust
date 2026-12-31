@@ -188,10 +188,24 @@ fn insert_execution(tx: &Transaction<'_>, exec: NewExecution<'_>) -> Result<u64>
     Ok(id)
 }
 
+fn open_execution_count_tx(tx: &Transaction<'_>) -> Result<usize> {
+    let count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM automation_executions \
+         WHERE status IN ('pending', 'running', 'waiting_for_approval')",
+        [],
+        |row| row.get(0),
+    )?;
+    usize::try_from(count).context("Corrupt execution count")
+}
+
 pub fn queue_manual_execution(store: &Store, workflow_id: u64) -> Result<Execution> {
     write_tx(store, |tx| {
         let workflow = load_workflow_tx(tx, workflow_id)?;
         ensure!(workflow.enabled, "Workflow is disabled");
+        ensure!(
+            open_execution_count_tx(tx)? < MAX_QUEUED_EXECUTIONS,
+            "Execution queue limit reached"
+        );
         let now = now_ms();
         let id = insert_execution(
             tx,
@@ -263,12 +277,6 @@ pub fn dispatch_pending_events(
             return Ok(Vec::new());
         }
         let now = now_ms();
-        for event in &events {
-            tx.execute(
-                "UPDATE automation_events SET processed_at = ?1 WHERE id = ?2",
-                params![now, event.row_id],
-            )?;
-        }
         let workflows = {
             let sql = format!(
                 "SELECT {WORKFLOW_COLUMNS} FROM automation_workflows WHERE enabled = 1 ORDER BY id"
@@ -282,11 +290,21 @@ pub fn dispatch_pending_events(
             workflows
         };
         let mut queued = Vec::new();
+        let mut open_executions = open_execution_count_tx(tx)?;
         for event in events {
+            let mark_processed = |tx: &Transaction<'_>| -> Result<()> {
+                tx.execute(
+                    "UPDATE automation_events SET processed_at = ?1 WHERE id = ?2",
+                    params![now, event.row_id],
+                )?;
+                Ok(())
+            };
             if event.depth >= max_depth {
+                mark_processed(tx)?;
                 continue;
             }
             let Some(event_type) = EventType::parse(&event.event_type) else {
+                mark_processed(tx)?;
                 continue;
             };
             let payload = parse_json(&event.payload, "event payload")?;
@@ -297,26 +315,46 @@ pub fn dispatch_pending_events(
             })
             .to_string();
             let mut triggered = 0usize;
+            let mut deferred = false;
             for workflow in &workflows {
                 if triggered >= MAX_WORKFLOWS_PER_EVENT {
                     break;
                 }
-                if matches!(workflow.trigger, Trigger::Event { event } if event == event_type) {
-                    queued.push(insert_execution(
-                        tx,
-                        NewExecution {
-                            workflow,
-                            trigger_kind: TriggerKind::Event,
-                            event_id: Some(&event.event_id),
-                            entity_id: Some(event.entity_id),
-                            context_json: &context,
-                            depth: event.depth + 1,
-                            now,
-                        },
-                    )?);
-                    triggered += 1;
+                if !matches!(workflow.trigger, Trigger::Event { event } if event == event_type) {
+                    continue;
                 }
+                triggered += 1;
+                let exists: i64 = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM automation_executions \
+                     WHERE workflow_id = ?1 AND event_id = ?2)",
+                    params![to_sql(workflow.id)?, &event.event_id],
+                    |row| row.get(0),
+                )?;
+                if exists != 0 {
+                    continue;
+                }
+                if open_executions >= MAX_QUEUED_EXECUTIONS {
+                    deferred = true;
+                    break;
+                }
+                queued.push(insert_execution(
+                    tx,
+                    NewExecution {
+                        workflow,
+                        trigger_kind: TriggerKind::Event,
+                        event_id: Some(&event.event_id),
+                        entity_id: Some(event.entity_id),
+                        context_json: &context,
+                        depth: event.depth + 1,
+                        now,
+                    },
+                )?);
+                open_executions += 1;
             }
+            if deferred {
+                break;
+            }
+            mark_processed(tx)?;
         }
         Ok(queued)
     })
@@ -935,6 +973,16 @@ pub fn request_approval(
              WHERE status IN ('pending', 'approved') AND expires_at <= ?1",
             [now],
         )?;
+        let outstanding: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM automation_approvals \
+             WHERE status IN ('pending', 'approved')",
+            [],
+            |row| row.get(0),
+        )?;
+        ensure!(
+            usize::try_from(outstanding)? < MAX_PENDING_APPROVALS,
+            "Pending approval limit reached"
+        );
         tx.execute(
             "INSERT INTO automation_approvals \
              (token, tool, arguments_hash, arguments_json, status, created_at, expires_at) \
@@ -946,17 +994,17 @@ pub fn request_approval(
     })
 }
 
-pub fn list_pending_approvals(store: &Store) -> Result<Vec<Approval>> {
-    write_tx(store, |tx| {
-        let now = now_ms();
-        tx.execute(
-            "UPDATE automation_approvals SET status = 'expired', decided_at = ?1 \
-             WHERE status IN ('pending', 'approved') AND expires_at <= ?1",
-            [now],
+pub fn list_pending_approvals(store: &Store, limit: usize, offset: usize) -> Result<Vec<Approval>> {
+    let now = now_ms();
+    read_tx(store, |tx| {
+        let mut stmt = tx.prepare(
+            "SELECT id FROM automation_approvals \
+             WHERE status = 'pending' AND expires_at > ?1 ORDER BY id LIMIT ?2 OFFSET ?3",
         )?;
-        let mut stmt =
-            tx.prepare("SELECT id FROM automation_approvals WHERE status = 'pending' ORDER BY id")?;
-        let rows = stmt.query_map([], |row| row.get::<_, i64>(0))?;
+        let rows = stmt.query_map(
+            params![now, i64::try_from(limit)?, i64::try_from(offset)?],
+            |row| row.get::<_, i64>(0),
+        )?;
         let mut approvals = Vec::new();
         for row in rows {
             if let Some(approval) = load_approval_tx(tx, from_sql(row?)?)? {
@@ -964,6 +1012,19 @@ pub fn list_pending_approvals(store: &Store) -> Result<Vec<Approval>> {
             }
         }
         Ok(approvals)
+    })
+}
+
+pub fn pending_approval_count(store: &Store) -> Result<usize> {
+    let now = now_ms();
+    read_tx(store, |tx| {
+        let count: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM automation_approvals \
+             WHERE status = 'pending' AND expires_at > ?1",
+            [now],
+            |row| row.get(0),
+        )?;
+        usize::try_from(count).context("Corrupt pending approval count")
     })
 }
 

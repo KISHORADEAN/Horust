@@ -1,7 +1,7 @@
 use super::*;
 use horust::library::automation::{
-    Action, Approval, ApprovalStatus, Execution, ExecutionStatus, StepStatus, Trigger, Workflow,
-    storage,
+    Action, Approval, ApprovalStatus, Execution, ExecutionStatus, MAX_PENDING_APPROVALS, StepStatus,
+    Trigger, Workflow, storage,
 };
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -199,7 +199,7 @@ impl State {
 pub(super) fn load_snapshot(store: &Store, known_ids: &BTreeSet<u64>) -> Result<Snapshot> {
     let workflows = storage::list_workflows(store)?;
     let executions = storage::list_executions(store, EXECUTION_LIST_LIMIT, 0)?;
-    let pending_approvals = storage::list_pending_approvals(store)?;
+    let pending_approvals = storage::list_pending_approvals(store, MAX_PENDING_APPROVALS, 0)?;
 
     let mut all_known = known_ids.clone();
     for execution in &executions {
@@ -433,7 +433,7 @@ impl AppState {
                 note(ui, "No pending approvals.");
             } else {
                 for approval in &self.automation.pending_approvals {
-                    let info = describe_approval(approval, &self.data);
+                    let info = describe_approval(approval, &self.data, &self.automation.workflows);
                     Frame::new()
                         .inner_margin(12)
                         .corner_radius(10)
@@ -479,7 +479,7 @@ impl AppState {
                 ui.add_space(6.);
                 ui.label(RichText::new("Resolved History").size(15.).strong());
                 for approval in self.automation.resolved_approvals.iter().take(10) {
-                    let info = describe_approval(approval, &self.data);
+                    let info = describe_approval(approval, &self.data, &self.automation.workflows);
                     ui.horizontal(|ui| {
                         ui.colored_label(
                             approval_status_color(approval.status, ui),
@@ -915,7 +915,11 @@ pub(super) fn describe_action(action: &Action) -> String {
     }
 }
 
-pub(super) fn describe_approval(approval: &Approval, library: &Library) -> ApprovalDisplay {
+pub(super) fn describe_approval(
+    approval: &Approval,
+    library: &Library,
+    workflows: &[Workflow],
+) -> ApprovalDisplay {
     let series_id = approval.arguments.get("series_id").and_then(Value::as_u64);
     let chapter_id = approval.arguments.get("chapter_id").and_then(Value::as_u64);
 
@@ -959,10 +963,20 @@ pub(super) fn describe_approval(approval: &Approval, library: &Library) -> Appro
         other => format!("Run {other}"),
     };
 
+    let workflow = if approval.tool == "execute_workflow" {
+        approval
+            .arguments
+            .get("workflow_id")
+            .and_then(Value::as_u64)
+            .and_then(|id| workflows.iter().find(|workflow| workflow.id == id))
+    } else {
+        None
+    };
+
     ApprovalDisplay {
         summary,
         affected_entities,
-        operation: format!("{} {}", approval.tool, compact_json(&approval.arguments)),
+        operation: approval.operation_text(workflow),
     }
 }
 

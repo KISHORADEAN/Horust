@@ -16,12 +16,16 @@ pub struct Server {
     mode: PermissionLevel,
     catalog: Vec<tools::ToolSpec>,
     initialized: bool,
-    _engine: WorkflowEngine,
+    _engine: Option<WorkflowEngine>,
 }
 
 impl Server {
     pub fn new(store: Store, mode: PermissionLevel) -> Result<Self> {
-        let engine = WorkflowEngine::start(store.clone())?;
+        let engine = if mode == PermissionLevel::ReadOnly {
+            None
+        } else {
+            Some(WorkflowEngine::start(store.clone(), mode)?)
+        };
         let catalog = tools::catalog(mode);
         Ok(Self {
             store,
@@ -131,7 +135,8 @@ impl Server {
 
     fn call_tool(&self, tool: &tools::ToolSpec, args: &Value) -> Value {
         let needs_approval = tool.level == PermissionLevel::ApprovalRequired
-            || (self.mode == PermissionLevel::ApprovalRequired && !tool.read_only);
+            || (self.mode == PermissionLevel::ApprovalRequired && !tool.read_only)
+            || (tool.name == "set_read" && args.get("read") == Some(&Value::Bool(false)));
         let bound = if needs_approval {
             let approval_id = args.get("approval_id").and_then(Value::as_u64);
             let mut bound = args.clone();

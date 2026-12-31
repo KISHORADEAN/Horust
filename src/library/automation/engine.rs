@@ -26,7 +26,7 @@ pub struct WorkflowEngine {
 }
 
 impl WorkflowEngine {
-    pub fn start(store: Store) -> Result<Self> {
+    pub fn start(store: Store, mode: PermissionLevel) -> Result<Self> {
         let lock = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -51,7 +51,7 @@ impl WorkflowEngine {
                         recovered = storage::recover_pending_executions(&worker_store).is_ok();
                     }
                     if recovered {
-                        let _ = tick(&worker_store, &worker_stop);
+                        let _ = tick(&worker_store, &worker_stop, mode);
                     }
                     for _ in 0..4 {
                         if worker_stop.load(Ordering::SeqCst) {
@@ -164,7 +164,7 @@ pub fn resume_execution(store: &Store, id: u64) -> Result<Execution> {
     }
 }
 
-fn tick(store: &Store, stop: &AtomicBool) -> Result<()> {
+fn tick(store: &Store, stop: &AtomicBool, mode: PermissionLevel) -> Result<()> {
     let _ = storage::dispatch_pending_events(store, 32, MAX_EVENT_DEPTH);
     for id in storage::waiting_execution_ids(store)? {
         let _ = resume_execution(store, id);
@@ -173,7 +173,7 @@ fn tick(store: &Store, stop: &AtomicBool) -> Result<()> {
         return Ok(());
     }
     if let Some(execution) = storage::claim_next_pending_execution(store)? {
-        run_execution_with(store, execution, stop, &|_| {})?;
+        run_execution_with(store, execution, stop, mode, &|_| {})?;
     }
     Ok(())
 }
@@ -400,6 +400,7 @@ fn run_execution_with(
     store: &Store,
     execution: Execution,
     stop: &AtomicBool,
+    mode: PermissionLevel,
     before_step: &dyn Fn(usize),
 ) -> Result<()> {
     let exec_store = storage::workflow_store(store, execution.id, execution.depth);
@@ -443,7 +444,7 @@ fn run_execution_with(
                 return Ok(());
             }
         };
-        let needs_approval = resolved.needs_approval();
+        let needs_approval = resolved.needs_approval_in(mode);
         if needs_approval && step.approval_id.is_none() {
             storage::start_step(store, execution.id, index)?;
             let arguments = serde_json::to_value(&resolved)?;
@@ -519,11 +520,17 @@ mod tests {
         storage::queue_manual_execution(&store, workflow.id)?;
         let execution = storage::claim_next_pending_execution(&store)?.unwrap();
         let stop = AtomicBool::new(false);
-        run_execution_with(&store, execution, &stop, &|index| {
-            if index == 0 {
-                thread::sleep(Duration::from_millis(120));
-            }
-        })?;
+        run_execution_with(
+            &store,
+            execution,
+            &stop,
+            PermissionLevel::ControlledWrite,
+            &|index| {
+                if index == 0 {
+                    thread::sleep(Duration::from_millis(120));
+                }
+            },
+        )?;
         let failed = storage::get_execution(&store, 1)?;
         assert_eq!(failed.status, ExecutionStatus::Failed);
         assert_eq!(failed.error.as_deref(), Some("Execution timed out"));

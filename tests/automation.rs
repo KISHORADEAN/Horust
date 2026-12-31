@@ -46,7 +46,7 @@ fn wait_for(
 }
 
 fn start_engine(store: &Store) -> WorkflowEngine {
-    WorkflowEngine::start(store.clone()).expect("engine starts")
+    WorkflowEngine::start(store.clone(), PermissionLevel::ControlledWrite).expect("engine starts")
 }
 
 #[test]
@@ -415,7 +415,7 @@ fn approval_waits_resumes_once_and_is_bound_to_arguments() -> Result<()> {
     let approval_id = waiting.steps[0]
         .approval_id
         .expect("approval bound to step");
-    let pending = storage::list_pending_approvals(&store)?;
+    let pending = storage::list_pending_approvals(&store, 100, 0)?;
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].id, approval_id);
     assert_eq!(pending[0].tool, "reset_reading_progress");
@@ -505,7 +505,7 @@ fn approval_expiry_and_terminal_states_are_safe() -> Result<()> {
         storage::get_approval(&store, approval.id)?.status,
         automation::ApprovalStatus::Expired
     );
-    assert!(storage::list_pending_approvals(&store)?.is_empty());
+    assert!(storage::list_pending_approvals(&store, 100, 0)?.is_empty());
     let workflow = storage::register_workflow(
         &store,
         NewWorkflow {
@@ -804,5 +804,128 @@ fn only_one_engine_owns_startup_recovery() -> Result<()> {
         Some("Interrupted by server restart")
     );
     successor.shutdown();
+    Ok(())
+}
+
+#[test]
+fn global_caps_bound_queued_executions_and_pending_approvals() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path().join("home");
+    let store = Store::open(home.clone())?;
+
+    let mut created = 0;
+    for i in 0..300 {
+        if storage::request_approval(
+            &store,
+            "set_read",
+            &json!({"chapter_id": 1, "read": false, "request": i}),
+            60_000,
+        )
+        .is_err()
+        {
+            break;
+        }
+        created += 1;
+    }
+    assert_eq!(created, 100, "pending approvals must be globally capped");
+    assert!(
+        storage::request_approval(
+            &store,
+            "set_read",
+            &json!({"chapter_id": 1, "read": false, "request": 999}),
+            60_000,
+        )
+        .is_err()
+    );
+
+    let queue_temp = tempfile::tempdir()?;
+    let queue_store = Store::open(queue_temp.path().to_owned())?;
+    let root = book(queue_temp.path(), "Queue Cap", 1)?;
+    let workflow = storage::register_workflow(
+        &queue_store,
+        NewWorkflow {
+            name: "queue filler".into(),
+            description: String::new(),
+            trigger: Trigger::Manual,
+            actions: vec![Action::SearchUnfinishedBooks],
+            timeout_ms: None,
+        },
+    )?;
+    let mut queued = 0;
+    for _ in 0..300 {
+        if storage::queue_manual_execution(&queue_store, workflow.id).is_err() {
+            break;
+        }
+        queued += 1;
+    }
+    assert_eq!(queued, 256, "queued executions must be globally capped");
+    assert!(storage::queue_manual_execution(&queue_store, workflow.id).is_err());
+
+    let event_workflow = storage::register_workflow(
+        &queue_store,
+        NewWorkflow {
+            name: "event while full".into(),
+            description: String::new(),
+            trigger: Trigger::Event {
+                event: automation::EventType::BookAdded,
+            },
+            actions: vec![Action::SearchUnfinishedBooks],
+            timeout_ms: None,
+        },
+    )?;
+    queue_store.import(&root)?;
+    assert_eq!(storage::pending_event_count(&queue_store)?, 1);
+    assert!(
+        storage::dispatch_pending_events(&queue_store, 10, MAX_EVENT_DEPTH)?.is_empty(),
+        "event dispatch must not exceed the global execution cap"
+    );
+    assert_eq!(storage::execution_count(&queue_store)?, 256);
+    assert_eq!(storage::pending_event_count(&queue_store)?, 1);
+
+    let first = storage::list_executions(&queue_store, 1, 0)?[0].id;
+    let cancelled = storage::cancel_execution(&queue_store, first)?;
+    assert_eq!(cancelled.status, ExecutionStatus::Cancelled);
+    let dispatched = storage::dispatch_pending_events(&queue_store, 10, MAX_EVENT_DEPTH)?;
+    assert_eq!(dispatched.len(), 1);
+    assert_eq!(storage::execution_count(&queue_store)?, 257);
+    let queued_execution = storage::get_execution(&queue_store, dispatched[0])?;
+    assert_eq!(queued_execution.workflow_id, event_workflow.id);
+    assert_eq!(storage::pending_event_count(&queue_store)?, 0);
+    Ok(())
+}
+
+#[test]
+fn event_dispatch_deduplicates_per_workflow_and_event() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path().join("home");
+    let root = book(temp.path(), "Event Dedup", 1)?;
+    let store = Store::open(home.clone())?;
+    storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "on add once".into(),
+            description: String::new(),
+            trigger: Trigger::Event {
+                event: automation::EventType::BookAdded,
+            },
+            actions: vec![Action::SearchUnfinishedBooks],
+            timeout_ms: None,
+        },
+    )?;
+    store.import(&root)?;
+    let first = storage::dispatch_pending_events(&store, 10, MAX_EVENT_DEPTH)?;
+    assert_eq!(first.len(), 1);
+    assert_eq!(storage::execution_count(&store)?, 1);
+
+    // Simulate redelivery of the same outbox event.
+    let conn = rusqlite::Connection::open(home.join("library.db"))?;
+    conn.execute("UPDATE automation_events SET processed_at = NULL", [])?;
+    let second = storage::dispatch_pending_events(&store, 10, MAX_EVENT_DEPTH)?;
+    assert!(
+        second.is_empty(),
+        "same event queued a duplicate execution: {second:?}"
+    );
+    assert_eq!(storage::execution_count(&store)?, 1);
+    assert_eq!(storage::pending_event_count(&store)?, 0);
     Ok(())
 }

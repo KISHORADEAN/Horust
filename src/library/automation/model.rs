@@ -8,6 +8,8 @@ pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 pub const MAX_TIMEOUT_MS: u64 = 600_000;
 pub const MAX_EVENT_DEPTH: u32 = 8;
 pub const MAX_WORKFLOWS_PER_EVENT: usize = 64;
+pub const MAX_QUEUED_EXECUTIONS: usize = 256;
+pub const MAX_PENDING_APPROVALS: usize = 100;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -213,6 +215,18 @@ impl Action {
 
     pub fn needs_approval(&self) -> bool {
         self.required_level() == PermissionLevel::ApprovalRequired
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        matches!(
+            self,
+            Self::SearchUnfinishedBooks | Self::GetReadingProgress { .. } | Self::CheckBookCompletion { .. }
+        )
+    }
+
+    pub fn needs_approval_in(&self, mode: PermissionLevel) -> bool {
+        self.needs_approval()
+            || (mode == PermissionLevel::ApprovalRequired && !self.is_read_only())
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -521,6 +535,27 @@ pub struct Approval {
     pub created_at: i64,
     pub expires_at: i64,
     pub decided_at: Option<i64>,
+}
+
+impl Approval {
+    /// Full untruncated operation text; `execute_workflow` also resolves the target workflow.
+    pub fn operation_text(&self, workflow: Option<&Workflow>) -> String {
+        let mut text = format!("{} {}", self.tool, self.arguments);
+        if self.tool == "execute_workflow" {
+            match workflow {
+                Some(workflow) => {
+                    let trigger = serde_json::to_string(&workflow.trigger).unwrap_or_default();
+                    let actions = serde_json::to_string(&workflow.actions).unwrap_or_default();
+                    text.push_str(&format!(
+                        "\nWorkflow '{}' (#{}):\nTrigger: {trigger}\nActions: {actions}",
+                        workflow.name, workflow.id
+                    ));
+                }
+                None => text.push_str("\nWorkflow not found"),
+            }
+        }
+        text
+    }
 }
 
 /// Outcome for a waiting step after comparing its approval with the requested binding.
