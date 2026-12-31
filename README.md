@@ -31,6 +31,11 @@ Horust is a community edition for reading comics on Windows, Linux, and macOS. T
 - User-chosen extension repositories, including Keiyoushi, with confirmation for each installation.
 - The Suwayomi server only listens on `127.0.0.1` with random credentials.
 
+**Send to Kindle**
+- Volume-based manga EPUB publisher with configurable covers, title/TOC/chapter pages, metadata, reading direction, image scaling, and JPEG quality.
+- Detection from `ComicInfo.xml` or explicit volume labels, plus a manual volume editor and user grouping rules.
+- Validated EPUB 3 output, actual web/Gmail size checks, chapter-boundary splitting, and optional Gmail delivery. See [docs/KINDLE.md](docs/KINDLE.md).
+
 **Local MCP & automation**
 - MCP server (`horust-mcp`) over stdio, with no network port, plus 30 tools, 16 resources (+ 3 URI templates), and 10 prompts.
 - Server-side permission modes (`--read-only`, default `controlled-write`, `--approval-required`) and SQLite-backed single-use operator approvals.
@@ -129,6 +134,14 @@ Compatibility follows the [Suwayomi extension API](https://github.com/Suwayomi/S
 
 Left-to-right, right-to-left, and webtoon modes are available from the reader or **Settings**. The last page marks a chapter as finished. Re-reading keeps this status. Click **Not yet** to mark a chapter as finished. Click **Finished** to reset its progress.
 
+## Send to Kindle
+
+Open **Send to Kindle** and choose a series with downloaded chapters. Pick **Volumes**, **One book per selection**, or **One book per chapter**. In volume mode, Horust detects volumes from `ComicInfo.xml` or explicit `Volume N`/`Vol. N` labels. Chapters without metadata remain unassigned so you can create volumes, move/reorder chapters, choose covers, or apply your own chapters-per-volume rule. Review the grouping and metadata, choose a Kindle model, covers, layout options, image scaling/quality, reading direction, and output folder, then **Convert to EPUB**.
+
+Horust validates every EPUB before reporting success. File sizes are checked against the selected delivery route; oversized volumes are split at chapter boundaries (or pages when one chapter is too large) into `Volume_001_Part_01`, `Part_02`, and so on. The summary lists every file, size, cover, chapter count, validation result, and split. For Gmail delivery, the app calculates the complete MIME message size before sending. Full details and limits are in [docs/KINDLE.md](docs/KINDLE.md).
+
+Covers default to the series cover file, falling back to a clearly labeled generated text cover with the series title and volume number. You can choose a local image, a back cover, or no cover, and preview covers before conversion. Generated text covers are fallbacks, not official artwork.
+
 ## Local MCP server & automation
 
 In **Settings**, choose **Copy MCP config**. Paste the JSON into a client that supports `mcpServers` (such as Claude Desktop, Hermes Agent, or other standard MCP clients). The client runs `horust-mcp` over [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). There is no network port to open.
@@ -147,7 +160,7 @@ In **Settings**, choose **Import Mihon backup**. Select a `.tachibk` file, a `.p
 
 ## Limitations of this version
 
-- Local file support is limited to image folders and passwordless CBZ/ZIP. RAR/CBR, 7z, EPUB, and trackers are not yet supported.
+- Local file support is limited to image folders and passwordless CBZ/ZIP. RAR/CBR, 7z, EPUB import, and trackers are not yet supported; EPUB export is available through **Send to Kindle**.
 - Remote chapters imported from backups appear as **Not downloaded** and cannot be opened until download support is available; reading status and bookmarks can still be changed.
 - The Catalog menu uses [OPDS 1.2](https://specs.opds.io/opds-1.2). The catalog supports single-origin links without redirects and CBZ/ZIP archives up to 512 MiB. Catalog search filters the currently open page.
 - The reader loads one page up to 64 MiB compressed. Long webtoon pages are split into multiple textures. Images above 32 megapixels or wider than the GPU limit may be downscaled. Large chapters may take longer to scan.

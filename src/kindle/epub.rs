@@ -64,12 +64,18 @@ impl Book<'_> {
         } else {
             String::new()
         };
+        // Kindle converters still look for the EPUB 2 cover meta alongside EPUB 3 cover-image.
+        let cover = if self.cover.is_some() {
+            r#"<meta name="cover" content="image-cover"/>"#
+        } else {
+            ""
+        };
         let time = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
         format!(
             r#"<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 <dc:identifier id="uid">urn:uuid:{}</dc:identifier>
 <dc:title>{}</dc:title><dc:language>{}</dc:language>
-{creator}{description}{collection}
+{creator}{description}{collection}{cover}
 <meta property="dcterms:modified">{time}</meta>
 <meta property="rendition:layout">pre-paginated</meta>
 <meta property="rendition:spread">none</meta>
@@ -200,12 +206,14 @@ pub(super) fn write(
         bundle.picture("cover", "Front cover", cover, true)?;
     }
     if book.options.title_page {
-        let body = format!(
-            "<section><h1>{}</h1><p>{}</p><p>{}</p></section>",
-            xml(&book.series.title),
-            xml(&book.volume.label()),
-            xml(&book.series.author)
-        );
+        let mut body = format!("<section><h1>{}</h1>", xml(&book.series.title));
+        if !book.volume.label().is_empty() {
+            body.push_str(&format!("<p>{}</p>", xml(&book.volume.label())));
+        }
+        if !book.series.author.trim().is_empty() {
+            body.push_str(&format!("<p>{}</p>", xml(&book.series.author)));
+        }
+        body.push_str("</section>");
         bundle.page("title", &title, &body, "", true)?;
     }
     let mut links = String::new();

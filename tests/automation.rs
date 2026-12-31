@@ -710,9 +710,9 @@ fn approved_token_cannot_be_consumed_after_expiry_or_concurrently() -> Result<()
     let args = json!({"series_id": 1});
 
     // 1. Approved request that subsequently expires must fail consumption and transition to Expired.
-    let short_lived = storage::request_approval(&store, "remove_from_library", &args, 15)?;
+    let short_lived = storage::request_approval(&store, "remove_from_library", &args, 2_000)?;
     storage::decide_approval(&store, short_lived.id, true)?;
-    thread::sleep(Duration::from_millis(30));
+    thread::sleep(Duration::from_millis(2_100));
     let err = storage::consume_approval_by_id(&store, short_lived.id, "remove_from_library", &args)
         .unwrap_err();
     assert!(

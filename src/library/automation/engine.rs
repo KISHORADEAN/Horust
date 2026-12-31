@@ -514,7 +514,7 @@ mod tests {
                 description: String::new(),
                 trigger: Trigger::Manual,
                 actions: vec![Action::SearchUnfinishedBooks, Action::SearchUnfinishedBooks],
-                timeout_ms: Some(50),
+                timeout_ms: Some(1_000),
             },
         )?;
         storage::queue_manual_execution(&store, workflow.id)?;
@@ -527,7 +527,7 @@ mod tests {
             PermissionLevel::ControlledWrite,
             &|index| {
                 if index == 0 {
-                    thread::sleep(Duration::from_millis(120));
+                    thread::sleep(Duration::from_millis(1_500));
                 }
             },
         )?;

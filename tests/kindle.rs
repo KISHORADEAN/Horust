@@ -69,6 +69,10 @@ fn output(series: &Series, plan: &Plan, mode: Mode, options: &Options) -> Result
 fn metadata_precedence_and_manual_edits() -> Result<()> {
     let temp = tempdir()?;
     let series = sample(temp.path())?;
+    assert_eq!(volume::detect(&series, &series.chapters[0])?, Some(1));
+    assert_eq!(volume::detect(&series, &series.chapters[1])?, Some(1));
+    assert_eq!(volume::detect(&series, &series.chapters[2])?, Some(2));
+    assert_eq!(volume::detect(&series, &series.chapters[3])?, None);
     let mut p = Plan::group(&series, &[4, 3, 2, 1], Mode::Volumes)?;
     assert_eq!(p.volumes[0].chapters, [1, 2]);
     assert_eq!(p.volumes[1].chapters, [3]);
@@ -165,6 +169,7 @@ fn real_epubs_preserve_order_and_originals() -> Result<()> {
     let mut opf = String::new();
     zip.by_name("EPUB/package.opf")?.read_to_string(&mut opf)?;
     assert!(opf.contains("A &amp; B") && opf.contains("Example Manga &amp; &lt;friends&gt;"));
+    assert!(opf.contains("<meta name=\"cover\" content=\"image-cover\"/>"));
     let mut image = Vec::new();
     zip.by_name("EPUB/cover.jpg")?.read_to_end(&mut image)?;
     let cover = image::load_from_memory(&image)?;
@@ -229,6 +234,10 @@ fn bad_images_and_missing_covers_fail_cleanly() -> Result<()> {
             .1,
         "Generated text cover"
     );
+    let invalid_cover = series.path.as_ref().unwrap().join("bad-cover.png");
+    fs::write(&invalid_cover, b"not an image")?;
+    plan.volumes[0].cover = Cover::Local(invalid_cover);
+    assert!(output(&series, &plan, Mode::Selection, &options).is_err());
     plan.volumes[0].cover = Cover::Provided(vec![0; 5]);
     assert!(output(&series, &plan, Mode::Selection, &options).is_err());
     plan.volumes[0].cover = Cover::None;
@@ -238,5 +247,46 @@ fn bad_images_and_missing_covers_fail_cleanly() -> Result<()> {
     )?;
     assert!(output(&series, &plan, Mode::Selection, &options).is_err());
     assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn delivery_limits_account_for_web_size_and_email_mime() -> Result<()> {
+    let temp = tempdir()?;
+    let path = temp.path().join("book.epub");
+    let file = fs::File::create(&path)?;
+    file.set_len(delivery::WEB_LIMIT + 1)?;
+    assert!(!delivery::fits(
+        &path,
+        "book.epub",
+        Route::Web,
+        &Addresses::default()
+    )?);
+    let addresses = Addresses {
+        gmail: "test@gmail.com".into(),
+        kindle: "test@kindle.com".into(),
+    };
+    file.set_len(delivery::GMAIL_LIMIT + 1)?;
+    assert!(!delivery::fits(
+        &path,
+        "book.epub",
+        Route::Gmail,
+        &addresses
+    )?);
+    // 18,750,000 raw bytes encode to 25,000,000 base64 bytes; MIME headers push it over.
+    file.set_len(18_750_000)?;
+    assert!(!delivery::fits(
+        &path,
+        "book.epub",
+        Route::Gmail,
+        &addresses
+    )?);
+    file.set_len(1000)?;
+    assert!(delivery::fits(
+        &path,
+        "book.epub",
+        Route::Gmail,
+        &addresses
+    )?);
     Ok(())
 }

@@ -111,6 +111,11 @@ pub fn validate(path: &Path) -> Result<Report> {
             "Missing {key}."
         );
     }
+    let cover_meta = metadata.children().any(|node| {
+        node.has_tag_name("meta")
+            && node.attribute("name") == Some("cover")
+            && node.attribute("content") == Some("image-cover")
+    });
     let mut manifest = HashMap::new();
     let mut paths = HashMap::new();
     let mut cover = None;
@@ -174,8 +179,11 @@ pub fn validate(path: &Path) -> Result<Report> {
     }
     ensure!(pages > 0, "No manga pages.");
     ensure!(
-        cover.is_some() == paths.contains_key("cover.jpg")
-            && cover.is_none_or(|c| c == "cover.jpg" && order.get("cover.xhtml") == Some(&0)),
+        cover_meta == cover.is_some() && cover.is_some() == paths.contains_key("cover.jpg"),
+        "Incorrect cover metadata."
+    );
+    ensure!(
+        cover.is_none_or(|c| c == "cover.jpg" && order.get("cover.xhtml") == Some(&0)),
         "Incorrect cover declaration."
     );
     let mut images = HashSet::new();

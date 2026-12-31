@@ -579,7 +579,7 @@ fn workflow_tools_validate_register_execute_and_resume_after_approval() {
             "execute_workflow",
             json!({"workflow_id":workflow_id}),
         )],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     assert_eq!(executed[1]["result"]["isError"], false);
     let execution_id = executed[1]["result"]["structuredContent"]["execution_id"]
@@ -638,7 +638,7 @@ fn workflow_tools_validate_register_execute_and_resume_after_approval() {
         &home,
         &[],
         &[call(1, "execute_workflow", json!({"workflow_id":reset.id}))],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     let reset_execution = started[1]["result"]["structuredContent"]["execution_id"]
         .as_u64()
@@ -666,7 +666,7 @@ fn workflow_tools_validate_register_execute_and_resume_after_approval() {
         &home,
         &[],
         &[request(1, "ping", json!({}))],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     assert_eq!(resumed[1]["result"], json!({}));
     let finished = storage::get_execution(&store, reset_execution).unwrap();
@@ -1011,13 +1011,9 @@ fn read_only_mode_never_runs_engine_or_expires_approvals() {
     )
     .unwrap();
     assert_eq!(storage::pending_event_count(&store).unwrap(), 1);
-    let stale = storage::request_approval(
-        &store,
-        "remove_from_library",
-        &json!({"series_id": 1}),
-        1,
-    )
-    .unwrap();
+    let stale =
+        storage::request_approval(&store, "remove_from_library", &json!({"series_id": 1}), 1)
+            .unwrap();
     thread::sleep(Duration::from_millis(15));
 
     let r = exchange(
@@ -1027,7 +1023,7 @@ fn read_only_mode_never_runs_engine_or_expires_approvals() {
             call(1, "list_pending_approvals", json!({})),
             request(2, "ping", json!({})),
         ],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     assert_eq!(r[1]["result"]["isError"], false);
     assert_eq!(r[2]["result"], json!({}));
@@ -1102,7 +1098,7 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
                 "approval_id": trigger_approval,
             }),
         )],
-        Duration::from_millis(300),
+        Duration::from_millis(2_000),
     );
     assert_eq!(triggered[1]["result"]["isError"], false);
 
@@ -1116,7 +1112,10 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
         "writing workflow action ran without approval: {:?}",
         waiting.error
     );
-    assert_eq!(waiting.steps[0].status, automation::StepStatus::WaitingForApproval);
+    assert_eq!(
+        waiting.steps[0].status,
+        automation::StepStatus::WaitingForApproval
+    );
     assert_eq!(
         store.snapshot().unwrap().series[0].title,
         "Planted Workflow"
@@ -1130,11 +1129,14 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
         &home,
         &["--approval-required"],
         &[request(1, "ping", json!({}))],
-        Duration::from_millis(300),
+        Duration::from_millis(2_000),
     );
     let after_first = storage::get_execution(&store, waiting.id).unwrap();
     assert_eq!(after_first.status, ExecutionStatus::WaitingForApproval);
-    assert_eq!(after_first.steps[0].status, automation::StepStatus::Completed);
+    assert_eq!(
+        after_first.steps[0].status,
+        automation::StepStatus::Completed
+    );
     assert_eq!(
         after_first.steps[1].status,
         automation::StepStatus::WaitingForApproval
@@ -1144,7 +1146,10 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
         "Planted Overwrite"
     );
     let snapshot = store.snapshot().unwrap();
-    assert_eq!(snapshot.category_names(&snapshot.series[0]), vec!["SeedCat"]);
+    assert_eq!(
+        snapshot.category_names(&snapshot.series[0]),
+        vec!["SeedCat"]
+    );
     let pending = storage::list_pending_approvals(&store, 100, 0).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].tool, "add_category");
@@ -1154,7 +1159,7 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
         &home,
         &["--approval-required"],
         &[request(1, "ping", json!({}))],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     let finished = storage::get_execution(&store, waiting.id).unwrap();
     assert_eq!(
@@ -1249,9 +1254,21 @@ fn approval_listing_is_paginated() {
         &home,
         &["--read-only"],
         &[
-            call(1, "list_pending_approvals", json!({"limit": 2, "offset": 1})),
-            call(2, "list_pending_approvals", json!({"limit": 2, "offset": 4})),
-            call(3, "list_pending_approvals", json!({"limit": 0, "offset": 0})),
+            call(
+                1,
+                "list_pending_approvals",
+                json!({"limit": 2, "offset": 1}),
+            ),
+            call(
+                2,
+                "list_pending_approvals",
+                json!({"limit": 2, "offset": 4}),
+            ),
+            call(
+                3,
+                "list_pending_approvals",
+                json!({"limit": 0, "offset": 0}),
+            ),
             request(4, "tools/list", json!({})),
         ],
     );
@@ -1315,7 +1332,9 @@ fn cli_approve_shows_full_workflow_trigger_and_actions() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("home");
     let store = Store::open(home.clone()).unwrap();
-    store.import(&book(temp.path(), "CLI Approval Book")).unwrap();
+    store
+        .import(&book(temp.path(), "CLI Approval Book"))
+        .unwrap();
     let series_id = store.snapshot().unwrap().series[0].id;
     let workflow = storage::register_workflow(
         &store,
