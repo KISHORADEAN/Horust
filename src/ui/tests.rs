@@ -170,7 +170,11 @@ fn failed_save_retries_after_backoff_without_turning_page() {
     let s = &data.series[0];
     app.open_chapter(s, &s.chapters[0]);
     let lock = rusqlite::Connection::open(home.join("library.db")).unwrap();
-    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    lock.execute_batch(
+        "CREATE TRIGGER fail_save BEFORE UPDATE ON chapters \
+         BEGIN SELECT RAISE(ABORT, 'blocked by test'); END;",
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
     while app.message.is_none() && Instant::now() < deadline {
         frame(&ctx, &mut app, vec![]);
@@ -184,7 +188,7 @@ fn failed_save_retries_after_backoff_without_turning_page() {
             .contains("Failed to save progress")
     );
     assert_eq!(store.snapshot().unwrap().series[0].chapters[0].page, 0);
-    lock.execute_batch("ROLLBACK").unwrap();
+    lock.execute_batch("DROP TRIGGER fail_save").unwrap();
     drop(lock);
     let now = ctx.input(|i| i.time);
     let _ = ctx.run(
@@ -525,6 +529,17 @@ fn render(ctx: &Context, app: &mut AppState, events: Vec<Event>) -> FullOutput {
     ctx.run(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 900.))),
+            events,
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    )
+}
+
+fn render_tall(ctx: &Context, app: &mut AppState, events: Vec<Event>) -> FullOutput {
+    ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 1600.))),
             events,
             ..Default::default()
         },
@@ -1854,9 +1869,7 @@ fn automation_cancel_active_execution_and_surface_background_errors() {
 
 #[test]
 fn automation_approval_center_shows_full_workflow_trigger_and_actions() {
-    use horust::library::automation::{
-        Action, EventType, NewWorkflow, Trigger, storage,
-    };
+    use horust::library::automation::{Action, EventType, NewWorkflow, Trigger, storage};
 
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("data");
@@ -1924,7 +1937,8 @@ fn automation_approval_center_shows_full_workflow_trigger_and_actions() {
     let ctx = Context::default();
     let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
     app.go(Tab::Automation);
-    let output = until_automation_loaded(&ctx, &mut app);
+    let _ = until_automation_loaded(&ctx, &mut app);
+    let output = render_tall(&ctx, &mut app, vec![]);
     assert_eq!(app.automation.pending_approvals.len(), 2);
 
     assert!(
