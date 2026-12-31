@@ -712,6 +712,7 @@ struct PendingSeries {
 #[derive(Default)]
 struct ImportState {
     now: i64,
+    ctx: super::EventContext,
     report: BackupReport,
     failures: FailureBuilder,
     category_by_order: HashMap<i64, u64>,
@@ -729,9 +730,15 @@ struct CollapsedChapter {
     date_fetch: Option<i64>,
 }
 
-pub(super) fn import(tx: &Transaction<'_>, path: &Path, now: i64) -> Result<BackupReport> {
+pub(super) fn import(
+    tx: &Transaction<'_>,
+    ctx: super::EventContext,
+    path: &Path,
+    now: i64,
+) -> Result<BackupReport> {
     let mut state = ImportState {
         now,
+        ctx,
         report: BackupReport::default(),
         failures: FailureBuilder::new(),
         ..Default::default()
@@ -859,6 +866,13 @@ impl ImportState {
                     ],
                 )?;
                 self.report.series.imported += 1;
+                db::emit_event(
+                    tx,
+                    self.ctx,
+                    "book_added",
+                    id,
+                    serde_json::json!({"series_id": id, "title": &manga.title}),
+                )?;
                 id
             }
         };

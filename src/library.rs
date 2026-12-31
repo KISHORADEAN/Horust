@@ -1,4 +1,5 @@
 //! Shared library for the desktop reader and the local MCP server.
+pub mod automation;
 mod backup;
 mod db;
 pub(crate) mod scan;
@@ -164,20 +165,40 @@ impl BackupReport {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EventContext {
+    pub execution_id: Option<u64>,
+    pub depth: u32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Store {
     pub(crate) home: PathBuf,
+    events: EventContext,
 }
 
 impl Store {
     pub fn open(home: PathBuf) -> Result<Self> {
         fs::create_dir_all(&home)?;
         db::ensure(&home)?;
-        Ok(Self { home })
+        Ok(Self {
+            home,
+            events: EventContext::default(),
+        })
     }
 
-    fn edit<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
-        db::write(&self.home, f)
+    pub(crate) fn with_event_context(&self, execution_id: Option<u64>, depth: u32) -> Self {
+        Self {
+            home: self.home.clone(),
+            events: EventContext {
+                execution_id,
+                depth,
+            },
+        }
+    }
+
+    fn edit<T>(&self, f: impl FnOnce(&Transaction<'_>, EventContext) -> Result<T>) -> Result<T> {
+        db::write(&self.home, self.events, f)
     }
 
     pub fn revision(&self) -> Result<u64> {
@@ -192,7 +213,7 @@ impl Store {
         let mut report = Report::default();
         let series = scan::series(path, &mut report.warnings)?;
         let now = chrono::Utc::now().timestamp_millis();
-        self.edit(|tx| db::merge_scanned(tx, series, &mut report, now, None))?;
+        self.edit(|tx, ctx| db::merge_scanned(tx, series, &mut report, now, None, ctx))?;
         Ok(report)
     }
 
@@ -204,7 +225,7 @@ impl Store {
 
     pub fn import_backup(&self, path: &Path) -> Result<BackupReport> {
         let now = chrono::Utc::now().timestamp_millis();
-        self.edit(|tx| backup::import(tx, path, now))
+        self.edit(|tx, ctx| backup::import(tx, ctx, path, now))
     }
 
     pub fn rescan(&self) -> Result<Report> {
@@ -228,9 +249,9 @@ impl Store {
         }
         if !scanned.is_empty() {
             let now = chrono::Utc::now().timestamp_millis();
-            self.edit(|tx| {
+            self.edit(|tx, ctx| {
                 for (id, s) in scanned {
-                    db::merge_scanned(tx, s, &mut report, now, id)?;
+                    db::merge_scanned(tx, s, &mut report, now, id, ctx)?;
                 }
                 Ok(())
             })?;
@@ -240,34 +261,64 @@ impl Store {
 
     pub fn update_progress(&self, chapter_id: u64, page: usize) -> Result<()> {
         let now = chrono::Utc::now().timestamp_millis();
-        self.edit(|tx| db::update_progress(tx, chapter_id, page, now))
+        self.edit(|tx, ctx| db::update_progress(tx, ctx, chapter_id, page, now))
     }
 
     pub fn set_read(&self, chapter_id: u64, read: bool) -> Result<()> {
-        self.edit(|tx| db::set_read(tx, chapter_id, read))
+        self.edit(|tx, ctx| db::set_read(tx, ctx, chapter_id, read))
+    }
+
+    pub fn mark_completed(&self, chapter_id: u64) -> Result<()> {
+        let now = chrono::Utc::now().timestamp_millis();
+        self.edit(|tx, ctx| db::mark_completed(tx, ctx, chapter_id, now))
+    }
+
+    pub fn record_chapter_opened(&self, chapter_id: u64) -> Result<()> {
+        self.edit(|tx, ctx| db::record_chapter_opened(tx, ctx, chapter_id))
+    }
+
+    pub fn update_metadata(
+        &self,
+        series_id: u64,
+        title: Option<&str>,
+        author: Option<&str>,
+        description: Option<&str>,
+    ) -> Result<()> {
+        self.edit(|tx, _| db::update_metadata(tx, series_id, title, author, description))
+    }
+
+    pub fn book_fully_read(&self, series_id: u64) -> Result<bool> {
+        db::read(&self.home, |tx| db::book_fully_read(tx, series_id))
+    }
+
+    pub fn emit_book_completed(&self, series_id: u64) -> Result<()> {
+        self.edit(|tx, ctx| {
+            ensure!(db::book_fully_read(tx, series_id)?, "Book is not completed");
+            db::emit_book_completed(tx, ctx, series_id)
+        })
     }
 
     pub fn set_bookmark(&self, chapter_id: u64, bookmark: bool) -> Result<()> {
-        self.edit(|tx| db::set_bookmark(tx, chapter_id, bookmark))
+        self.edit(|tx, _| db::set_bookmark(tx, chapter_id, bookmark))
     }
 
     pub fn set_favorite(&self, series_id: u64, favorite: bool) -> Result<()> {
-        self.edit(|tx| db::set_favorite(tx, series_id, favorite))
+        self.edit(|tx, _| db::set_favorite(tx, series_id, favorite))
     }
 
     pub fn set_category(&self, series_id: u64, category: &str) -> Result<()> {
-        self.edit(|tx| db::set_category(tx, series_id, category))
+        self.edit(|tx, ctx| db::set_category(tx, ctx, series_id, category))
     }
 
     pub fn add_category(&self, series_id: u64, name: &str) -> Result<u64> {
-        self.edit(|tx| db::add_category(tx, series_id, name))
+        self.edit(|tx, ctx| db::add_category(tx, ctx, series_id, name))
     }
 
     pub fn remove_category(&self, series_id: u64, category_id: u64) -> Result<()> {
-        self.edit(|tx| db::remove_category(tx, series_id, category_id))
+        self.edit(|tx, ctx| db::remove_category(tx, ctx, series_id, category_id))
     }
 
     pub fn remove(&self, series_id: u64) -> Result<()> {
-        self.edit(|tx| db::remove(tx, series_id))
+        self.edit(|tx, ctx| db::remove(tx, ctx, series_id))
     }
 }

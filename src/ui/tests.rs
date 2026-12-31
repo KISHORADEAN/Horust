@@ -1507,3 +1507,379 @@ fn remote_only_series_shows_placeholder_cover() {
     let output = render(&ctx, &mut app, vec![]);
     assert!(has_text(&output, "Not downloaded"));
 }
+
+fn until_automation_loaded(ctx: &Context, app: &mut AppState) -> FullOutput {
+    for _ in 0..200 {
+        let output = render(ctx, app, vec![]);
+        if app.automation.is_idle() {
+            return output;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("automation state never finished loading");
+}
+
+fn until_automation_idle(ctx: &Context, app: &mut AppState) -> FullOutput {
+    for _ in 0..200 {
+        let output = render(ctx, app, vec![]);
+        if app.automation.is_idle() {
+            return output;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("automation action never finished");
+}
+
+#[test]
+fn automation_tab_displays_dashboard_workflows_approvals_and_executions() {
+    use horust::library::automation::{Action, NewWorkflow, Trigger, storage};
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let book = make_book(dir.path());
+    store.import(&book).unwrap();
+    let series = store.snapshot().unwrap().series[0].clone();
+
+    let wf = storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "Find Unfinished".into(),
+            description: "Scans for unfinished books".into(),
+            trigger: Trigger::Manual,
+            actions: vec![Action::SearchUnfinishedBooks],
+            timeout_ms: None,
+        },
+    )
+    .unwrap();
+    let _approval = storage::request_approval(
+        &store,
+        "remove_from_library",
+        &serde_json::json!({"series_id": series.id}),
+        60_000,
+    )
+    .unwrap();
+
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    app.go(Tab::Automation);
+    let output = until_automation_loaded(&ctx, &mut app);
+
+    assert!(has_text(&output, "Dashboard"));
+    assert!(has_text(&output, "Approval Center"));
+    assert!(has_text(&output, "Approve"));
+    assert!(has_text(&output, "Reject"));
+    assert!(has_text(&output, &series.title));
+
+    click_text(&ctx, &mut app, "Workflows (1)");
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Workflow Manager"));
+    assert!(has_text(&output, "Find Unfinished"));
+    assert!(has_text(&output, "Scans for unfinished books"));
+
+    // Toggle workflow disabled, then re-enable it.
+    click_text(&ctx, &mut app, "Disable");
+    until_automation_idle(&ctx, &mut app);
+    let output = until_automation_loaded(&ctx, &mut app);
+    assert!(!storage::get_workflow(&store, wf.id).unwrap().enabled);
+    assert!(has_text(&output, "disabled"));
+
+    click_text(&ctx, &mut app, "Enable");
+    until_automation_idle(&ctx, &mut app);
+    assert!(storage::get_workflow(&store, wf.id).unwrap().enabled);
+
+    // Trigger manual execution and wait for completion.
+    click_text(&ctx, &mut app, "Run");
+    until_automation_idle(&ctx, &mut app);
+    app.automation.section = automation::Section::Executions;
+    for _ in 0..200 {
+        app.automation.last_refresh = None;
+        let output = until_automation_loaded(&ctx, &mut app);
+        if app
+            .automation
+            .executions
+            .iter()
+            .any(|e| e.status == horust::library::automation::ExecutionStatus::Completed)
+        {
+            assert!(has_text(&output, "Execution Monitor"));
+            assert!(has_text(&output, "completed"));
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("manual workflow execution did not complete");
+}
+
+#[test]
+fn automation_approval_center_approve_and_reject_resolve_without_auto_approve() {
+    use horust::library::automation::{
+        Action, ApprovalStatus, ExecutionStatus, NewWorkflow, Trigger, storage,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let book = make_book(dir.path());
+    store.import(&book).unwrap();
+    let chapter_id = store.snapshot().unwrap().series[0].chapters[0].id;
+    store.update_progress(chapter_id, 2).unwrap();
+
+    let wf = storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "Reset Chapter Progress".into(),
+            description: "Requires approval".into(),
+            trigger: Trigger::Manual,
+            actions: vec![Action::ResetReadingProgress {
+                chapter_id: Some(chapter_id),
+            }],
+            timeout_ms: None,
+        },
+    )
+    .unwrap();
+
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+
+    // Queue first execution -> should pause waiting for approval (never auto-approve).
+    let exec1 = storage::queue_manual_execution(&store, wf.id).unwrap();
+    app.go(Tab::Automation);
+    for _ in 0..200 {
+        app.automation.last_refresh = None;
+        until_automation_loaded(&ctx, &mut app);
+        if storage::get_execution(&store, exec1.id).unwrap().status
+            == ExecutionStatus::WaitingForApproval
+            && app.automation.pending_approvals.len() == 1
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        storage::get_execution(&store, exec1.id).unwrap().status,
+        ExecutionStatus::WaitingForApproval
+    );
+    assert_eq!(app.automation.pending_approvals.len(), 1);
+
+    // Reject the first approval.
+    click_text(&ctx, &mut app, "Reject");
+    until_automation_idle(&ctx, &mut app);
+    for _ in 0..200 {
+        app.automation.last_refresh = None;
+        let output = until_automation_loaded(&ctx, &mut app);
+        if storage::get_execution(&store, exec1.id).unwrap().status == ExecutionStatus::Failed
+            && has_text(&output, "Resolved History")
+            && has_text(&output, "denied")
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        storage::get_execution(&store, exec1.id).unwrap().status,
+        ExecutionStatus::Failed
+    );
+    app.automation.section = automation::Section::Executions;
+    app.automation.last_refresh = None;
+    let output = until_automation_loaded(&ctx, &mut app);
+    assert!(has_text(&output, "Approval denied"));
+    app.automation.section = automation::Section::Approvals;
+
+    // Queue second execution and approve it.
+    let exec2 = storage::queue_manual_execution(&store, wf.id).unwrap();
+    for _ in 0..200 {
+        app.automation.last_refresh = None;
+        until_automation_loaded(&ctx, &mut app);
+        if !app.automation.pending_approvals.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let approval2_id = app.automation.pending_approvals[0].id;
+    click_text(&ctx, &mut app, "Approve");
+    until_automation_idle(&ctx, &mut app);
+    for _ in 0..200 {
+        app.automation.last_refresh = None;
+        until_automation_loaded(&ctx, &mut app);
+        if storage::get_execution(&store, exec2.id).unwrap().status == ExecutionStatus::Completed {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        storage::get_execution(&store, exec2.id).unwrap().status,
+        ExecutionStatus::Completed
+    );
+    assert_eq!(
+        storage::get_approval(&store, approval2_id).unwrap().status,
+        ApprovalStatus::Consumed
+    );
+}
+
+#[test]
+fn automation_cancel_active_execution_and_surface_background_errors() {
+    use horust::library::automation::{Action, ExecutionStatus, NewWorkflow, Trigger, storage};
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let book = make_book(dir.path());
+    store.import(&book).unwrap();
+    let chapter_id = store.snapshot().unwrap().series[0].chapters[0].id;
+
+    let wf = storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "Cancellable Workflow".into(),
+            description: String::new(),
+            trigger: Trigger::Manual,
+            actions: vec![Action::ResetReadingProgress {
+                chapter_id: Some(chapter_id),
+            }],
+            timeout_ms: None,
+        },
+    )
+    .unwrap();
+    let exec = storage::queue_manual_execution(&store, wf.id).unwrap();
+
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    app.go(Tab::Automation);
+    app.automation.section = automation::Section::Executions;
+    for _ in 0..200 {
+        app.automation.last_refresh = None;
+        until_automation_loaded(&ctx, &mut app);
+        if storage::get_execution(&store, exec.id).unwrap().status
+            == ExecutionStatus::WaitingForApproval
+            && app
+                .automation
+                .executions
+                .iter()
+                .any(|e| e.id == exec.id && e.status == ExecutionStatus::WaitingForApproval)
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    click_text(&ctx, &mut app, "Cancel");
+    until_automation_idle(&ctx, &mut app);
+    app.automation.last_refresh = None;
+    let output = until_automation_loaded(&ctx, &mut app);
+    assert_eq!(
+        storage::get_execution(&store, exec.id).unwrap().status,
+        ExecutionStatus::Cancelled
+    );
+    assert!(has_text(&output, "cancelled"));
+
+    // Verify background action error surfaces cleanly in UI state.
+    assert!(
+        app.automation
+            .launch_action(&ctx, &store, "Invalid test op", |store| {
+                storage::decide_approval(store, 999_999, true)?;
+                Ok(automation::ActionResult {
+                    message: "unreachable".into(),
+                    refresh_library: false,
+                    select_execution: None,
+                })
+            })
+    );
+    until_automation_idle(&ctx, &mut app);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(app.automation.last_error.is_some());
+    assert!(has_text(&output, "Automation error:"));
+}
+
+#[test]
+fn automation_approval_center_shows_full_workflow_trigger_and_actions() {
+    use horust::library::automation::{
+        Action, EventType, NewWorkflow, Trigger, storage,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    let book = make_book(dir.path());
+    store.import(&book).unwrap();
+    let series_id = store.snapshot().unwrap().series[0].id;
+
+    let wf = storage::register_workflow(
+        &store,
+        NewWorkflow {
+            name: "Execute Workflow Tail".into(),
+            description: String::new(),
+            trigger: Trigger::Event {
+                event: EventType::ChapterCompleted,
+            },
+            actions: vec![
+                Action::AddCategory {
+                    series_id: Some(series_id),
+                    name: "ExecuteFlowPrefix-xxxxxxxxxxxxxxxxxxxx".into(),
+                },
+                Action::AddCategory {
+                    series_id: Some(series_id),
+                    name: "ExecuteFlowPrefix-yyyyyyyyyyyyyyyyyyyy".into(),
+                },
+                Action::UpdateBookMetadata {
+                    series_id: Some(series_id),
+                    title: Some("ExecuteFlowTailTitle".into()),
+                    author: None,
+                    description: None,
+                },
+                Action::SetCategory {
+                    series_id: Some(series_id),
+                    category: "ExecuteFlowTailCategory".into(),
+                },
+            ],
+            timeout_ms: None,
+        },
+    )
+    .unwrap();
+    storage::request_approval(
+        &store,
+        "execute_workflow",
+        &serde_json::json!({"workflow_id": wf.id}),
+        60_000,
+    )
+    .unwrap();
+
+    let long_description = "description-".repeat(40);
+    let register_arguments = serde_json::json!({
+        "name": "Register Workflow Tail",
+        "description": long_description,
+        "trigger": {"type": "event", "event": "book_completed"},
+        "actions": [
+            {"type": "add_category", "series_id": series_id, "name": "RegisterFlowPrefix-xxxxxxxxxxxxxxxxxxxx"},
+            {"type": "add_category", "series_id": series_id, "name": "RegisterFlowPrefix-yyyyyyyyyyyyyyyyyyyy"},
+            {"type": "update_book_metadata", "series_id": series_id, "title": "RegisterFlowTailTitle", "author": null, "description": null},
+            {"type": "set_category", "series_id": series_id, "category": "RegisterFlowTailCategory"}
+        ],
+        "timeout_ms": 30000
+    });
+    assert!(register_arguments.to_string().chars().count() > 300);
+    storage::request_approval(&store, "register_workflow", &register_arguments, 60_000).unwrap();
+
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
+    app.go(Tab::Automation);
+    let output = until_automation_loaded(&ctx, &mut app);
+    assert_eq!(app.automation.pending_approvals.len(), 2);
+
+    assert!(
+        has_text(&output, "chapter_completed"),
+        "execute_workflow trigger hidden"
+    );
+    assert!(
+        has_text(&output, "ExecuteFlowTailTitle")
+            && has_text(&output, "ExecuteFlowTailCategory")
+            && has_text(&output, "update_book_metadata")
+            && has_text(&output, "set_category"),
+        "execute_workflow actions hidden"
+    );
+    assert!(
+        has_text(&output, "book_completed")
+            && has_text(&output, "RegisterFlowTailTitle")
+            && has_text(&output, "RegisterFlowTailCategory"),
+        "register_workflow trigger/actions truncated"
+    );
+}
