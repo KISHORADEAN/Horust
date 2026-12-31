@@ -1,0 +1,71 @@
+"""Build an amd64 APT repository in a fresh folder. Signing keys stay in GNUPGHOME."""
+import argparse
+import gzip
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from release import version, verify_sha256
+
+
+def call(*args, cwd=None, data=None):
+    return subprocess.run(args, input=data, cwd=cwd, stdout=subprocess.PIPE, check=True).stdout
+
+
+def build(package, destination, tag, fingerprint):
+    v = version(tag)
+    verify_sha256(package)
+    if not re.fullmatch("[A-F0-9]{40}", fingerprint):
+        raise ValueError("Use the full uppercase APT public key fingerprint")
+    if not os.environ.get("GNUPGHOME"):
+        raise ValueError("Use a dedicated GNUPGHOME")
+    package = package.resolve()
+    metadata = call("dpkg-deb", "-f", package, "Package", "Version", "Architecture").decode()
+    if set(metadata.splitlines()) != {"Package: horust", f"Version: {v}", "Architecture: amd64"}:
+        raise ValueError("Unexpected Debian package identity")
+    destination.mkdir(parents=True, exist_ok=False)
+    destination = destination.resolve()
+    pool = destination / "pool/main/h/horust"
+    pool.mkdir(parents=True)
+    shutil.copyfile(package, pool / f"horust_{v}_amd64.deb")
+    dist = destination / "dists/stable"
+    index = dist / "main/binary-amd64"
+    index.mkdir(parents=True)
+    packages = call("apt-ftparchive", "packages", "pool", cwd=destination)
+    if hashlib.sha256(package.read_bytes()).hexdigest().encode() not in packages:
+        raise ValueError("Packages digest mismatch")
+    (index / "Packages").write_bytes(packages)
+    (index / "Packages.gz").write_bytes(gzip.compress(packages, mtime=0))
+    fields = {"Origin": "Horust", "Label": "Horust", "Suite": "stable", "Codename": "stable",
+              "Architectures": "amd64", "Components": "main", "Description": "Horust for Debian and Ubuntu"}
+    options = [arg for key, value in fields.items() for arg in ("-o", f"APT::FTPArchive::Release::{key}={value}")]
+    release = call("apt-ftparchive", *options, "release", ".", cwd=dist)
+    (dist / "Release").write_bytes(release)
+    gpg = ["gpg", "--batch", "--no-tty", "--local-user", fingerprint]
+    public = call("gpg", "--batch", "--armor", "--export", fingerprint)
+    if not public:
+        raise ValueError("Signing key unavailable")
+    (destination / "Horust.gpg").write_bytes(public)
+    key = destination / "Horust.gpg"
+    ring = Path(os.environ["GNUPGHOME"]) / "horust-public.gpg"
+    ring.write_bytes(call("gpg", "--batch", "--dearmor", data=key.read_bytes()))
+    for flag, filename in [("--clearsign", "InRelease"), ("--detach-sign", "Release.gpg")]:
+        call(*gpg, "--output", dist / filename, flag, dist / "Release")
+        signed = [dist / filename] if flag == "--clearsign" else [dist / filename, dist / "Release"]
+        call("gpgv", "--keyring", ring, *signed)
+    (destination / ".nojekyll").touch()
+    (destination / "index.html").write_text(f"<!doctype html><title>Horust APT</title><p>Horust {v}, amd64</p>")
+    print("Signed and verified stable/main amd64 metadata")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("tag")
+    parser.add_argument("package", type=Path)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--fingerprint", required=True)
+    args = parser.parse_args()
+    build(args.package, args.destination, args.tag, args.fingerprint)

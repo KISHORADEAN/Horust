@@ -1792,9 +1792,7 @@ fn automation_cancel_active_execution_and_surface_background_errors() {
 
 #[test]
 fn automation_approval_center_shows_full_workflow_trigger_and_actions() {
-    use horust::library::automation::{
-        Action, EventType, NewWorkflow, Trigger, storage,
-    };
+    use horust::library::automation::{Action, EventType, NewWorkflow, Trigger, storage};
 
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("data");
@@ -1862,7 +1860,15 @@ fn automation_approval_center_shows_full_workflow_trigger_and_actions() {
     let ctx = Context::default();
     let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
     app.go(Tab::Automation);
-    let output = until_automation_loaded(&ctx, &mut app);
+    until_automation_loaded(&ctx, &mut app);
+    // Both approval cards must fit inside the scroll viewport for visible_texts.
+    let output = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 1800.))),
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    );
     assert_eq!(app.automation.pending_approvals.len(), 2);
 
     assert!(

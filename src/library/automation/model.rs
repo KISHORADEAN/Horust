@@ -220,13 +220,14 @@ impl Action {
     pub fn is_read_only(&self) -> bool {
         matches!(
             self,
-            Self::SearchUnfinishedBooks | Self::GetReadingProgress { .. } | Self::CheckBookCompletion { .. }
+            Self::SearchUnfinishedBooks
+                | Self::GetReadingProgress { .. }
+                | Self::CheckBookCompletion { .. }
         )
     }
 
     pub fn needs_approval_in(&self, mode: PermissionLevel) -> bool {
-        self.needs_approval()
-            || (mode == PermissionLevel::ApprovalRequired && !self.is_read_only())
+        self.needs_approval() || (mode == PermissionLevel::ApprovalRequired && !self.is_read_only())
     }
 
     pub fn validate(&self) -> Result<()> {

@@ -25,7 +25,10 @@ arch = "universal" if mac and args.intel else ("arm64" if mac else "x64")
 name = f"Horust-{version}-{args.platform}-{arch}"
 out = Path("dist")
 out.mkdir(exist_ok=True)
-package = out / (name + (".tar.gz" if linux else ".zip"))
+package = out / {"macos": f"Horust-macos-{arch}.zip", "windows": "Horust-windows-x64-portable.zip",
+                 "linux": "horust-linux-x64.tar.gz"}[args.platform]
+if args.installer and mac and not args.intel:
+    parser.error("A release DMG requires both Apple Silicon and Intel builds")
 
 
 def run(*cmd, env=None):
@@ -50,7 +53,7 @@ def replace_signed_file(source, target):
 
 
 def build_macos_dmg(app_dir, temp_dir):
-    dmg = out / f"{name}.dmg"
+    dmg = out / "Horust-macos-universal.dmg"
     dmg_stage = Path(temp_dir) / "dmg"
     dmg_stage.mkdir()
     shutil.copytree(app_dir, dmg_stage / app_dir.name, copy_function=replace_signed_file)
@@ -75,7 +78,7 @@ def build_windows_installer(stage_root):
         f"/O{out.resolve()}",
         str(Path("packaging/windows/horust.iss").resolve()),
     )
-    installer = out / f"Horust-{version}-windows-x64-setup.exe"
+    installer = out / "Horust-windows-x64-setup.exe"
     write_sha256(installer)
 
 
@@ -83,8 +86,12 @@ def build_linux_installers(binaries_dir, temp_dir):
     deb_root = Path(temp_dir) / "deb"
     (deb_root / "usr/bin").mkdir(parents=True)
     (deb_root / "usr/share/applications").mkdir(parents=True)
-    (deb_root / "usr/share/icons/hicolor/256x256/apps").mkdir(parents=True)
+    (deb_root / "usr/share/icons/hicolor/1024x1024/apps").mkdir(parents=True)
     (deb_root / "DEBIAN").mkdir(parents=True)
+    docs = deb_root / "usr/share/doc/horust"
+    docs.mkdir(parents=True)
+    for doc in ("LICENSE", "NOTICE", "README.md", "docs/MCP.md"):
+        shutil.copy2(doc, docs / Path(doc).name)
     for program in ("horust", "horust-mcp"):
         target = deb_root / "usr/bin" / program
         shutil.copy2(binaries_dir / program, target)
@@ -92,7 +99,7 @@ def build_linux_installers(binaries_dir, temp_dir):
     desktop_dst = deb_root / "usr/share/applications/horust.desktop"
     shutil.copyfile("packaging/linux/horust.desktop", desktop_dst)
     desktop_dst.chmod(0o644)
-    icon_dst = deb_root / "usr/share/icons/hicolor/256x256/apps/horust.png"
+    icon_dst = deb_root / "usr/share/icons/hicolor/1024x1024/apps/horust.png"
     shutil.copyfile("assets/Horust.png", icon_dst)
     icon_dst.chmod(0o644)
     control = (
@@ -101,14 +108,14 @@ def build_linux_installers(binaries_dir, temp_dir):
         f"Section: graphics\n"
         f"Priority: optional\n"
         f"Architecture: amd64\n"
-        f"Maintainer: Horust Contributors\n"
-        f"Depends: libgl1, libxkbcommon0, libx11-6, libwayland-client0, xdg-desktop-portal\n"
+        f"Maintainer: Horust Contributors <KISHORADEAN@users.noreply.github.com>\n"
+        f"Depends: libgl1, libxkbcommon0, libx11-6, libwayland-client0, xdg-desktop-portal, libgcc-s1, libc6 (>= 2.39)\n"
         f"Description: Unofficial desktop manga reader and local MCP server\n"
     )
     control_path = deb_root / "DEBIAN/control"
     control_path.write_text(control, encoding="utf-8")
     control_path.chmod(0o644)
-    deb_path = out / f"horust_{version}_amd64.deb"
+    deb_path = out / "horust-linux-x64.deb"
     run("dpkg-deb", "--build", "--root-owner-group", str(deb_root), str(deb_path))
     write_sha256(deb_path)
 
@@ -121,6 +128,8 @@ def build_linux_installers(binaries_dir, temp_dir):
         target = appdir / "usr/bin" / program
         shutil.copy2(binaries_dir / program, target)
         target.chmod(0o755)
+    for doc in ("LICENSE", "NOTICE"):
+        shutil.copy2(binaries_dir / doc, appdir / doc)
     app_desktop = appdir / "horust.desktop"
     shutil.copyfile("packaging/linux/horust.desktop", app_desktop)
     app_desktop.chmod(0o644)
@@ -136,8 +145,11 @@ def build_linux_installers(binaries_dir, temp_dir):
         encoding="utf-8",
     )
     apprun.chmod(0o755)
-    appimage_path = out / f"Horust-{version}-linux-x86_64.AppImage"
-    run(appimagetool, str(appdir), str(appimage_path), env={**os.environ, "ARCH": "x86_64"})
+    appimage_path = out / "horust-linux-x64.AppImage"
+    cmd = [appimagetool]
+    if runtime := os.getenv("APPIMAGE_RUNTIME"):
+        cmd.extend(["--runtime-file", runtime])
+    run(*cmd, str(appdir), str(appimage_path), env={**os.environ, "ARCH": "x86_64"})
     appimage_path.chmod(0o755)
     write_sha256(appimage_path)
 
@@ -195,6 +207,30 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
                 raise RuntimeError("Package ZIP validation failed")
 
     write_sha256(package)
+    # Standalone server archives use the same signed or cross-built executable.
+    targets = [("arm64", "arm64"), ("x86_64", "x86_64")] if mac and args.intel else [(arch, arch)]
+    for label, cpu in targets:
+        cli = Path(temp) / f"horust-mcp-{args.platform}-{label}"
+        cli.mkdir()
+        binary = cli / ("horust-mcp" + suffix)
+        if mac and args.intel:
+            run("lipo", "-thin", cpu, binaries / "horust-mcp", "-output", binary)
+            run("codesign", "--force", "--sign", "-", binary)
+            run("codesign", "--verify", "--strict", binary)
+        else:
+            shutil.copy2(binaries / binary.name, binary)
+        binary.chmod(0o755)
+        for doc in ("LICENSE", "NOTICE", "docs/MCP.md"):
+            shutil.copy2(doc, cli / Path(doc).name)
+        archive = out / (cli.name + (".zip" if not linux else ".tar.gz"))
+        if linux:
+            with tarfile.open(archive, "w:gz") as tar:
+                tar.add(cli, arcname=cli.name)
+        else:
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zipped:
+                for f in sorted(cli.iterdir()):
+                    zipped.write(f, f.relative_to(temp))
+        write_sha256(archive)
 
     if args.installer:
         if mac:

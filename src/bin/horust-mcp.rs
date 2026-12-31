@@ -69,16 +69,27 @@ fn admin(approve: bool, id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+const USAGE: &str =
+    "Usage: horust-mcp [--read-only | --approval-required | --approve <id> | --deny <id>]";
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("horust-mcp {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        [arg] if arg == "--help" || arg == "-h" => {
+            println!(
+                "{USAGE}\nRun the local MCP server over stdio. Use --approve or --deny in an interactive terminal."
+            );
+            Ok(())
+        }
         [] => run_stdio(PermissionLevel::ControlledWrite),
         [arg] if arg == "--read-only" => run_stdio(PermissionLevel::ReadOnly),
         [arg] if arg == "--approval-required" => run_stdio(PermissionLevel::ApprovalRequired),
         [flag, id] if flag == "--approve" => admin(true, id),
         [flag, id] if flag == "--deny" => admin(false, id),
-        _ => bail!(
-            "Usage: horust-mcp [--read-only | --approval-required | --approve <id> | --deny <id>]"
-        ),
+        _ => bail!("{USAGE}"),
     }
 }

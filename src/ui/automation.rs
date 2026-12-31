@@ -1,7 +1,7 @@
 use super::*;
 use horust::library::automation::{
-    Action, Approval, ApprovalStatus, Execution, ExecutionStatus, MAX_PENDING_APPROVALS, StepStatus,
-    Trigger, Workflow, storage,
+    Action, Approval, ApprovalStatus, Execution, ExecutionStatus, MAX_PENDING_APPROVALS,
+    StepStatus, Trigger, Workflow, storage,
 };
 use serde_json::Value;
 use std::collections::BTreeSet;

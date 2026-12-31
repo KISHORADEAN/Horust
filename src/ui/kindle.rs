@@ -593,10 +593,10 @@ impl State {
                 self.step = Step::Select;
                 self.confirm_send = None;
             }
-            if ui.button("Open output folder").clicked() {
-                if let Err(e) = open_folder(&self.options.output) {
-                    self.error = Some(e.to_string());
-                }
+            if ui.button("Open output folder").clicked()
+                && let Err(e) = open_folder(&self.options.output)
+            {
+                self.error = Some(e.to_string());
             }
             if ui.button("Open Send to Kindle").clicked()
                 && webbrowser::open(delivery::WEB_URL).is_err()
