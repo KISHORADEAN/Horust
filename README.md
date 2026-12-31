@@ -36,9 +36,10 @@ Horust is a community edition for reading comics on Windows, Linux, and macOS. T
 - Detection from `ComicInfo.xml` or explicit volume labels, plus a manual volume editor and user grouping rules.
 - Validated EPUB 3 output, actual web/Gmail size checks, chapter-boundary splitting, and optional Gmail delivery. See [docs/KINDLE.md](docs/KINDLE.md).
 
-**Local MCP**
-- MCP server over stdio, with no network port.
-- Tools for reading the library, listing chapters, and progress; `--read-only` for read-only mode.
+**Local MCP & automation**
+- MCP server (`horust-mcp`) over stdio, with no network port, plus 30 tools, 16 resources (+ 3 URI templates), and 10 prompts.
+- Server-side permission modes (`--read-only`, default `controlled-write`, `--approval-required`) and SQLite-backed single-use operator approvals.
+- Typed workflow automation engine with manual and event triggers, plus an **Automation** tab in the desktop app (Dashboard, Approval Center, Workflow Manager, Execution Monitor).
 - Ready-to-paste configuration from **Settings → Copy MCP config**.
 
 ## Installation
@@ -141,11 +142,17 @@ Horust validates every EPUB before reporting success. File sizes are checked aga
 
 Covers default to the series cover file, falling back to a clearly labeled generated text cover with the series title and volume number. You can choose a local image, a back cover, or no cover, and preview covers before conversion. Generated text covers are fallbacks, not official artwork.
 
-## Local MCP server
+## Local MCP server & automation
 
-In **Settings**, choose **Copy MCP config**. Paste the JSON into a client that supports `mcpServers`. The client runs the server over [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). There is no port to open. The initial configuration enables three read tools. Remove the `--read-only` argument to use all eight tools, including progress changes. See [example calls and parameters](docs/MCP.md).
+In **Settings**, choose **Copy MCP config**. Paste the JSON into a client that supports `mcpServers` (such as Claude Desktop, Hermes Agent, or other standard MCP clients). The client runs `horust-mcp` over [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). There is no network port to open.
 
-The app and server store the library in the same account's local data directory. The active location is shown in **Settings**. The `HORUST_HOME` variable can override this directory. The active library is in `library.db` (SQLite); `library.lock` is only used during the first migration, `settings.json` stores settings, and `downloads` holds downloads. `library.json` from older versions is migrated automatically on first open, then left in place and no longer read or written; a byte-identical copy is stored in `backups/library-v1-*.json`. Close both programs before copying data for backup. Include the original comics separately. File paths in the library are absolute.
+- **Permission modes**: `--read-only` exposes 13 read-only tools; removing `--read-only` (default `controlled-write`) exposes all 30 tools while still requiring explicit operator approval for destructive operations (`remove_from_library`, `reset_reading_progress`); `--approval-required` requires operator approval for every write tool.
+- **Approvals & Automation UI**: Open the **Automation** tab in the desktop app to view the **Dashboard**, approve or reject requests in the **Approval Center** (or use `horust-mcp --approve <id>` / `--deny <id>` in a local terminal), manage and run workflows in the **Workflow Manager**, and monitor or cancel runs in the **Execution Monitor**.
+- **In-process engine**: Workflows and event dispatch run in-process inside `horust` or `horust-mcp` against the shared SQLite database; events emitted while neither process is running are dispatched on next startup.
+
+See [docs/MCP.md](docs/MCP.md) for the full tool, resource, prompt, workflow, approval, and client configuration reference.
+
+The app and server store the library and automation state in the same account's local data directory. The active location is shown in **Settings**. The `HORUST_HOME` variable can override this directory. The active library is in `library.db` (SQLite); `library.lock` is only used during the first migration, `automation.lock` coordinates the single active workflow engine between the app and MCP server, `settings.json` stores settings, and `downloads` holds downloads. `library.json` from older versions is migrated automatically on first open, then left in place and no longer read or written; a byte-identical copy is stored in `backups/library-v1-*.json`. Close both programs before copying data for backup. Include the original comics separately. File paths in the library are absolute.
 
 ## Import Mihon backup
 

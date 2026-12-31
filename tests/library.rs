@@ -405,7 +405,7 @@ fn newer_schema_is_refused_without_writes() -> Result<()> {
     drop(store);
     {
         let conn = rusqlite::Connection::open(home.join("library.db"))?;
-        conn.execute_batch("PRAGMA user_version = 2;")?;
+        conn.execute_batch("PRAGMA user_version = 99;")?;
     }
     let original = fs::read(home.join("library.db"))?;
     let error = Store::open(home.clone()).unwrap_err().to_string();

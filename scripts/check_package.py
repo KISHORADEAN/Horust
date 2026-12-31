@@ -48,7 +48,7 @@ def check_mcp(binary, home):
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_library", "arguments": {}}},
     ]
-    for args, count in [([], 8), (["--read-only"], 3)]:
+    for args, count in [([], 30), (["--read-only"], 13)]:
         response = subprocess.run(
             [str(binary), *args], input="".join(json.dumps(m) + "\n" for m in messages),
             env={**os.environ, "HORUST_HOME": str(home)}, text=True,

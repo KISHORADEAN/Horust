@@ -1,11 +1,12 @@
 //! SQLite storage for the library: schema, legacy migration and mutations.
 
-use super::{Category, Chapter, Library, Report, Series, Track};
+use super::{Category, Chapter, EventContext, Library, Report, Series, Track};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde::Deserialize;
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
@@ -15,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (
@@ -86,6 +87,139 @@ CREATE TABLE tracks (
   PRIMARY KEY (series_id, sync_id)
 );
 ";
+
+const AUTOMATION_SCHEMA: &str = "
+CREATE TABLE automation_workflows (
+  id           INTEGER PRIMARY KEY,
+  name         TEXT NOT NULL UNIQUE,
+  description  TEXT NOT NULL DEFAULT '',
+  enabled      INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  trigger_json TEXT NOT NULL,
+  actions_json TEXT NOT NULL,
+  timeout_ms   INTEGER NOT NULL CHECK (timeout_ms > 0),
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
+CREATE TABLE automation_executions (
+  id            INTEGER PRIMARY KEY,
+  workflow_id   INTEGER NOT NULL REFERENCES automation_workflows (id) ON DELETE CASCADE,
+  trigger_kind  TEXT NOT NULL CHECK (trigger_kind IN ('manual', 'event')),
+  event_id      TEXT,
+  entity_id     INTEGER,
+  context_json  TEXT NOT NULL DEFAULT '{}',
+  status        TEXT NOT NULL CHECK (
+    status IN ('pending', 'running', 'waiting_for_approval', 'completed', 'failed', 'cancelled')
+  ),
+  error         TEXT,
+  result_json   TEXT,
+  timeout_ms    INTEGER NOT NULL,
+  depth         INTEGER NOT NULL DEFAULT 0,
+  created_at    INTEGER NOT NULL,
+  started_at    INTEGER,
+  finished_at   INTEGER
+);
+CREATE INDEX automation_executions_status ON automation_executions (status, id);
+
+CREATE TABLE automation_execution_steps (
+  id            INTEGER PRIMARY KEY,
+  execution_id  INTEGER NOT NULL REFERENCES automation_executions (id) ON DELETE CASCADE,
+  step_index    INTEGER NOT NULL,
+  action_type   TEXT NOT NULL,
+  action_json   TEXT NOT NULL,
+  status        TEXT NOT NULL CHECK (
+    status IN ('pending', 'running', 'waiting_for_approval', 'completed', 'failed', 'cancelled')
+  ),
+  result_json   TEXT,
+  error         TEXT,
+  approval_id   INTEGER,
+  started_at    INTEGER,
+  finished_at   INTEGER,
+  UNIQUE (execution_id, step_index)
+);
+CREATE INDEX automation_steps_execution ON automation_execution_steps (execution_id, step_index);
+
+CREATE TABLE automation_events (
+  id                  INTEGER PRIMARY KEY,
+  event_id            TEXT NOT NULL UNIQUE,
+  event_type          TEXT NOT NULL,
+  entity_id           INTEGER NOT NULL,
+  payload             TEXT NOT NULL,
+  version             INTEGER NOT NULL DEFAULT 1,
+  created_at          INTEGER NOT NULL,
+  origin_execution_id INTEGER REFERENCES automation_executions (id) ON DELETE SET NULL,
+  depth               INTEGER NOT NULL DEFAULT 0,
+  processed_at        INTEGER
+);
+CREATE INDEX automation_events_pending ON automation_events (processed_at, id);
+
+CREATE TABLE automation_approvals (
+  id             INTEGER PRIMARY KEY,
+  token          TEXT NOT NULL UNIQUE,
+  tool           TEXT NOT NULL,
+  arguments_hash TEXT NOT NULL,
+  arguments_json TEXT NOT NULL,
+  status         TEXT NOT NULL CHECK (
+    status IN ('pending', 'approved', 'denied', 'consumed', 'expired')
+  ),
+  created_at     INTEGER NOT NULL,
+  expires_at     INTEGER NOT NULL,
+  decided_at     INTEGER
+);
+CREATE INDEX automation_approvals_status ON automation_approvals (status, id);
+";
+
+pub(super) fn emit_event(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    event_type: &str,
+    entity_id: u64,
+    payload: Value,
+) -> Result<()> {
+    let depth = i64::from(ctx.depth);
+    tx.execute(
+        "INSERT INTO automation_events \
+         (event_id, event_type, entity_id, payload, version, created_at, origin_execution_id, depth) \
+         VALUES (lower(hex(randomblob(16))), ?1, ?2, ?3, 1, ?4, ?5, ?6)",
+        params![
+            event_type,
+            to_sql(entity_id)?,
+            payload.to_string(),
+            chrono::Utc::now().timestamp_millis(),
+            ctx.execution_id.map(to_sql).transpose()?,
+            depth
+        ],
+    )?;
+    Ok(())
+}
+
+fn emit_book_completed_if_read(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    series_id: u64,
+    chapter_was_unread: bool,
+) -> Result<()> {
+    if !chapter_was_unread {
+        return Ok(());
+    }
+    let sid = to_sql(series_id)?;
+    let (total, unread): (i64, i64) = tx.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(CASE WHEN read = 0 THEN 1 ELSE 0 END), 0) \
+         FROM chapters WHERE series_id = ?1",
+        [sid],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if total > 0 && unread == 0 {
+        emit_event(
+            tx,
+            ctx,
+            "book_completed",
+            series_id,
+            json!({"series_id": series_id}),
+        )?;
+    }
+    Ok(())
+}
 
 #[derive(Deserialize)]
 struct LegacyLibrary {
@@ -162,12 +296,25 @@ pub(super) fn connect(home: &Path) -> Result<Connection> {
 fn open_existing(path: &Path) -> Result<()> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     {
-        let conn = Connection::open_with_flags(path, flags)?;
+        let mut conn = Connection::open_with_flags(path, flags)?;
+        conn.busy_timeout(Duration::from_millis(5000))?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         ensure!(
-            version == SCHEMA_VERSION,
+            version >= 1,
             "Library database version {version} is not supported (supported: {SCHEMA_VERSION})"
         );
+        ensure!(
+            version <= SCHEMA_VERSION,
+            "Library database version {version} is newer than supported ({SCHEMA_VERSION})"
+        );
+        if version < SCHEMA_VERSION {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if version == 1 {
+                tx.execute_batch(AUTOMATION_SCHEMA)?;
+            }
+            tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
+            tx.commit()?;
+        }
     }
     let conn = Connection::open_with_flags(path, flags)?;
     conn.busy_timeout(Duration::from_millis(5000))?;
@@ -196,6 +343,7 @@ fn build_empty(temp: &Path) -> Result<()> {
     conn.execute_batch("PRAGMA journal_mode = DELETE;")?;
     let tx = conn.transaction()?;
     tx.execute_batch(SCHEMA)?;
+    tx.execute_batch(AUTOMATION_SCHEMA)?;
     for key in ["revision", "last_id", "last_category_id"] {
         tx.execute("INSERT INTO meta (key, value) VALUES (?1, 0)", [key])?;
     }
@@ -249,6 +397,7 @@ fn migrate(home: &Path, legacy_path: &Path, db_path: &Path) -> Result<()> {
         {
             let tx = conn.transaction()?;
             tx.execute_batch(SCHEMA)?;
+            tx.execute_batch(AUTOMATION_SCHEMA)?;
             let mut categories: HashMap<String, i64> = HashMap::new();
             for s in &legacy.series {
                 let name = s.category.trim();
@@ -359,12 +508,9 @@ fn migrate(home: &Path, legacy_path: &Path, db_path: &Path) -> Result<()> {
     result
 }
 
-/// Create the database on first open, migrate legacy JSON, or validate an existing DB.
+/// Create the database on first open, migrate legacy JSON, or migrate/validate an existing DB.
 pub(super) fn ensure(home: &Path) -> Result<()> {
     let db_path = home.join("library.db");
-    if db_path.exists() {
-        return open_existing(&db_path);
-    }
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -392,10 +538,14 @@ pub(super) fn ensure(home: &Path) -> Result<()> {
     result
 }
 
-pub(super) fn write<T>(home: &Path, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+pub(super) fn write<T>(
+    home: &Path,
+    ctx: EventContext,
+    f: impl FnOnce(&Transaction<'_>, EventContext) -> Result<T>,
+) -> Result<T> {
     let mut conn = connect(home)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let value = f(&tx)?;
+    let value = f(&tx, ctx)?;
     let changed = tx.execute(
         "UPDATE meta SET value = value + 1 WHERE key = 'revision'",
         [],
@@ -403,6 +553,12 @@ pub(super) fn write<T>(home: &Path, f: impl FnOnce(&Transaction<'_>) -> Result<T
     ensure!(changed == 1, "Revision metadata not found");
     tx.commit()?;
     Ok(value)
+}
+
+pub(super) fn read<T>(home: &Path, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+    let mut conn = connect(home)?;
+    let tx = conn.transaction()?;
+    f(&tx)
 }
 
 pub(super) fn revision(home: &Path) -> Result<u64> {
@@ -571,6 +727,7 @@ pub(super) fn merge_scanned(
     report: &mut Report,
     now: i64,
     only_id: Option<u64>,
+    ctx: EventContext,
 ) -> Result<()> {
     let path = scanned
         .path
@@ -615,6 +772,13 @@ pub(super) fn merge_scanned(
                     scanned.description,
                     path
                 ],
+            )?;
+            emit_event(
+                tx,
+                ctx,
+                "book_added",
+                id,
+                json!({"series_id": id, "title": scanned.title}),
             )?;
             id
         }
@@ -769,19 +933,20 @@ pub(super) fn merge_existing_chapter(
 
 pub(super) fn update_progress(
     tx: &Transaction<'_>,
+    ctx: EventContext,
     chapter_id: u64,
     page: usize,
     now: i64,
 ) -> Result<()> {
     let cid = to_sql(chapter_id)?;
-    let row: Option<(Option<i64>, i64)> = tx
+    let row: Option<(Option<i64>, i64, i64)> = tx
         .query_row(
-            "SELECT pages, read FROM chapters WHERE id = ?1",
+            "SELECT pages, read, series_id FROM chapters WHERE id = ?1",
             [cid],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let (pages_raw, read) = row.context("Chapter not found")?;
+    let (pages_raw, was_read, series_raw) = row.context("Chapter not found")?;
     let pages = pages_raw.context("Chapter is not available locally")?;
     let pages = u32::try_from(pages)
         .ok()
@@ -789,16 +954,52 @@ pub(super) fn update_progress(
         .context("Corrupt page data")?;
     ensure!((1..=pages as usize).contains(&page), "Invalid page number");
     let index = i64::try_from(page - 1).context("Invalid page number")?;
-    let read = read != 0 || page == pages as usize;
+    let read = was_read != 0 || page == pages as usize;
     tx.execute(
         "UPDATE chapters SET page_index = ?1, read = ?2, last_read = ?3 WHERE id = ?4",
         params![index, i64::from(read), now, cid],
     )?;
+    let series_id = from_sql(series_raw)?;
+    emit_event(
+        tx,
+        ctx,
+        "reading_progress_updated",
+        chapter_id,
+        json!({"chapter_id": chapter_id, "series_id": series_id, "page": page, "read": read}),
+    )?;
+    if read && was_read == 0 {
+        emit_event(
+            tx,
+            ctx,
+            "chapter_completed",
+            chapter_id,
+            json!({"chapter_id": chapter_id, "series_id": series_id}),
+        )?;
+    }
+    emit_book_completed_if_read(tx, ctx, series_id, was_read == 0)?;
     Ok(())
 }
 
-pub(super) fn set_read(tx: &Transaction<'_>, chapter_id: u64, read: bool) -> Result<()> {
+fn chapter_state(tx: &Transaction<'_>, chapter_id: u64) -> Result<Option<(i64, i64)>> {
     let cid = to_sql(chapter_id)?;
+    Ok(tx
+        .query_row(
+            "SELECT read, series_id FROM chapters WHERE id = ?1",
+            [cid],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
+}
+
+pub(super) fn set_read(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    chapter_id: u64,
+    read: bool,
+) -> Result<()> {
+    let cid = to_sql(chapter_id)?;
+    let some = chapter_state(tx, chapter_id)?;
+    let (was_read, series_raw) = some.context("Chapter not found")?;
     let changed = if read {
         tx.execute("UPDATE chapters SET read = 1 WHERE id = ?1", [cid])?
     } else {
@@ -809,7 +1010,145 @@ pub(super) fn set_read(tx: &Transaction<'_>, chapter_id: u64, read: bool) -> Res
         )?
     };
     ensure!(changed > 0, "Chapter not found");
+    let series_id = from_sql(series_raw)?;
+    emit_event(
+        tx,
+        ctx,
+        "reading_progress_updated",
+        chapter_id,
+        json!({"chapter_id": chapter_id, "series_id": series_id, "read": read}),
+    )?;
+    if read && was_read == 0 {
+        emit_event(
+            tx,
+            ctx,
+            "chapter_completed",
+            chapter_id,
+            json!({"chapter_id": chapter_id, "series_id": series_id}),
+        )?;
+    }
+    emit_book_completed_if_read(tx, ctx, series_id, read && was_read == 0)?;
     Ok(())
+}
+
+pub(super) fn mark_completed(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    chapter_id: u64,
+    now: i64,
+) -> Result<()> {
+    let cid = to_sql(chapter_id)?;
+    let some = chapter_state(tx, chapter_id)?;
+    let (was_read, series_raw) = some.context("Chapter not found")?;
+    let pages: Option<i64> =
+        tx.query_row("SELECT pages FROM chapters WHERE id = ?1", [cid], |row| {
+            row.get(0)
+        })?;
+    let page_index = pages.map(|pages| pages.saturating_sub(1).max(0));
+    let changed = tx.execute(
+        "UPDATE chapters SET read = 1, page_index = COALESCE(?1, page_index), last_read = ?2 \
+         WHERE id = ?3",
+        params![page_index, now, cid],
+    )?;
+    ensure!(changed > 0, "Chapter not found");
+    let series_id = from_sql(series_raw)?;
+    emit_event(
+        tx,
+        ctx,
+        "reading_progress_updated",
+        chapter_id,
+        json!({
+            "chapter_id": chapter_id,
+            "series_id": series_id,
+            "page": page_index.map(|i| i + 1),
+            "read": true
+        }),
+    )?;
+    if was_read == 0 {
+        emit_event(
+            tx,
+            ctx,
+            "chapter_completed",
+            chapter_id,
+            json!({"chapter_id": chapter_id, "series_id": series_id}),
+        )?;
+    }
+    emit_book_completed_if_read(tx, ctx, series_id, was_read == 0)?;
+    Ok(())
+}
+
+pub(super) fn record_chapter_opened(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    chapter_id: u64,
+) -> Result<()> {
+    let row: Option<(i64,)> = tx
+        .query_row(
+            "SELECT series_id FROM chapters WHERE id = ?1",
+            [to_sql(chapter_id)?],
+            |row| Ok((row.get(0)?,)),
+        )
+        .optional()?;
+    let (series_raw,) = row.context("Chapter not found")?;
+    emit_event(
+        tx,
+        ctx,
+        "chapter_opened",
+        chapter_id,
+        json!({"chapter_id": chapter_id, "series_id": from_sql(series_raw)?}),
+    )?;
+    Ok(())
+}
+
+pub(super) fn update_metadata(
+    tx: &Transaction<'_>,
+    series_id: u64,
+    title: Option<&str>,
+    author: Option<&str>,
+    description: Option<&str>,
+) -> Result<()> {
+    let sid = to_sql(series_id)?;
+    ensure_series(tx, sid)?;
+    let current: (String, String, String) = tx.query_row(
+        "SELECT title, author, description FROM series WHERE id = ?1",
+        [sid],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let title = title.unwrap_or(&current.0).trim();
+    ensure!(!title.is_empty(), "Title is empty");
+    let author = author.unwrap_or(&current.1).trim();
+    let description = description.unwrap_or(&current.2).trim();
+    tx.execute(
+        "UPDATE series SET title = ?1, author = ?2, description = ?3 WHERE id = ?4",
+        params![title, author, description, sid],
+    )?;
+    Ok(())
+}
+
+pub(super) fn book_fully_read(tx: &Transaction<'_>, series_id: u64) -> Result<bool> {
+    let sid = to_sql(series_id)?;
+    ensure_series(tx, sid)?;
+    let (total, unread): (i64, i64) = tx.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(CASE WHEN read = 0 THEN 1 ELSE 0 END), 0) \
+         FROM chapters WHERE series_id = ?1",
+        [sid],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(total > 0 && unread == 0)
+}
+
+pub(super) fn emit_book_completed(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    series_id: u64,
+) -> Result<()> {
+    emit_event(
+        tx,
+        ctx,
+        "book_completed",
+        series_id,
+        json!({"series_id": series_id}),
+    )
 }
 
 pub(super) fn set_bookmark(tx: &Transaction<'_>, chapter_id: u64, bookmark: bool) -> Result<()> {
@@ -854,7 +1193,12 @@ pub(super) fn create_category(
     Ok(id)
 }
 
-fn ensure_category(tx: &Transaction<'_>, name: &str) -> Result<u64> {
+fn ensure_category(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    series_id: u64,
+    name: &str,
+) -> Result<u64> {
     if let Some(id) = find_category(tx, name)? {
         return Ok(id);
     }
@@ -863,18 +1207,53 @@ fn ensure_category(tx: &Transaction<'_>, name: &str) -> Result<u64> {
         [],
         |row| row.get(0),
     )?;
-    create_category(tx, name, order, 0)
+    let id = create_category(tx, name, order, 0)?;
+    emit_event(
+        tx,
+        ctx,
+        "category_created",
+        id,
+        json!({"category_id": id, "name": name, "series_id": series_id}),
+    )?;
+    Ok(id)
 }
 
-pub(super) fn set_category(tx: &Transaction<'_>, series_id: u64, category: &str) -> Result<()> {
+fn removed_categories(tx: &Transaction<'_>, series_id: i64) -> Result<Vec<u64>> {
+    let mut stmt = tx.prepare(
+        "SELECT category_id FROM series_categories WHERE series_id = ?1 ORDER BY category_id",
+    )?;
+    let rows = stmt.query_map([series_id], |row| row.get::<_, i64>(0))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        ids.push(from_sql(row?)?);
+    }
+    Ok(ids)
+}
+
+pub(super) fn set_category(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    series_id: u64,
+    category: &str,
+) -> Result<()> {
     let sid = to_sql(series_id)?;
     ensure_series(tx, sid)?;
+    let old = removed_categories(tx, sid)?;
     tx.execute("DELETE FROM series_categories WHERE series_id = ?1", [sid])?;
+    for category_id in old {
+        emit_event(
+            tx,
+            ctx,
+            "category_removed",
+            category_id,
+            json!({"category_id": category_id, "series_id": series_id}),
+        )?;
+    }
     let name = category.trim();
     if name.is_empty() {
         return Ok(());
     }
-    let category_id = ensure_category(tx, name)?;
+    let category_id = ensure_category(tx, ctx, series_id, name)?;
     tx.execute(
         "INSERT INTO series_categories (series_id, category_id) VALUES (?1, ?2)",
         params![sid, to_sql(category_id)?],
@@ -882,12 +1261,17 @@ pub(super) fn set_category(tx: &Transaction<'_>, series_id: u64, category: &str)
     Ok(())
 }
 
-pub(super) fn add_category(tx: &Transaction<'_>, series_id: u64, name: &str) -> Result<u64> {
+pub(super) fn add_category(
+    tx: &Transaction<'_>,
+    ctx: EventContext,
+    series_id: u64,
+    name: &str,
+) -> Result<u64> {
     let name = name.trim();
     ensure!(!name.is_empty(), "Category name is empty");
     let sid = to_sql(series_id)?;
     ensure_series(tx, sid)?;
-    let category_id = ensure_category(tx, name)?;
+    let category_id = ensure_category(tx, ctx, series_id, name)?;
     tx.execute(
         "INSERT OR IGNORE INTO series_categories (series_id, category_id) VALUES (?1, ?2)",
         params![sid, to_sql(category_id)?],
@@ -897,20 +1281,37 @@ pub(super) fn add_category(tx: &Transaction<'_>, series_id: u64, name: &str) -> 
 
 pub(super) fn remove_category(
     tx: &Transaction<'_>,
+    ctx: EventContext,
     series_id: u64,
     category_id: u64,
 ) -> Result<()> {
     let sid = to_sql(series_id)?;
     ensure_series(tx, sid)?;
-    tx.execute(
+    let changed = tx.execute(
         "DELETE FROM series_categories WHERE series_id = ?1 AND category_id = ?2",
         params![sid, to_sql(category_id)?],
     )?;
+    if changed > 0 {
+        emit_event(
+            tx,
+            ctx,
+            "category_removed",
+            category_id,
+            json!({"category_id": category_id, "series_id": series_id}),
+        )?;
+    }
     Ok(())
 }
 
-pub(super) fn remove(tx: &Transaction<'_>, series_id: u64) -> Result<()> {
+pub(super) fn remove(tx: &Transaction<'_>, ctx: EventContext, series_id: u64) -> Result<()> {
     let changed = tx.execute("DELETE FROM series WHERE id = ?1", [to_sql(series_id)?])?;
     ensure!(changed > 0, "Series not found");
+    emit_event(
+        tx,
+        ctx,
+        "book_removed",
+        series_id,
+        json!({"series_id": series_id}),
+    )?;
     Ok(())
 }

@@ -1,3 +1,4 @@
+mod automation;
 mod cache;
 mod catalog;
 mod extensions;
@@ -31,9 +32,10 @@ enum Tab {
     Catalog,
     Extensions,
     Kindle,
+    Automation,
     Settings,
 }
-const TABS: [(Tab, &str, Icon); 8] = [
+const TABS: [(Tab, &str, Icon); 9] = [
     (Tab::Shelf, "Library", Icon::Books),
     (Tab::Favorite, "Favorites", Icon::Heart),
     (Tab::History, "History", Icon::Clock),
@@ -41,6 +43,7 @@ const TABS: [(Tab, &str, Icon); 8] = [
     (Tab::Catalog, "Catalog", Icon::Globe),
     (Tab::Extensions, "Extensions", Icon::Stack),
     (Tab::Kindle, "Send to Kindle", Icon::File),
+    (Tab::Automation, "Automation", Icon::Bolt),
     (Tab::Settings, "Settings", Icon::Settings),
 ];
 
@@ -91,6 +94,8 @@ struct AppState {
     catalog: Catalog,
     extensions: extensions::State,
     kindle: kindle::State,
+    automation: automation::State,
+    _engine: Option<horust::library::automation::WorkflowEngine>,
     work: Option<Work>,
     message: Option<(String, Instant)>,
     last_check: Instant,
@@ -117,6 +122,10 @@ impl App {
         theme(ctx, !prefs.light);
         fonts(ctx);
         let progress = reader::Progress::new(store.clone(), ctx.clone());
+        let engine = horust::library::automation::WorkflowEngine::start(
+            store.clone(),
+            horust::library::automation::PermissionLevel::ControlledWrite,
+        )?;
         let mut inner = AppState {
             store,
             home,
@@ -136,6 +145,8 @@ impl App {
             progress,
             catalog: Catalog::default(),
             extensions: extensions::State::default(),
+            automation: automation::State::default(),
+            _engine: Some(engine),
             work: None,
             message: None,
             last_check: Instant::now(),
@@ -171,6 +182,9 @@ impl AppState {
         self.search.clear();
         self.category.clear();
         self.filter = 0;
+        if tab == Tab::Automation {
+            self.automation.last_refresh = None;
+        }
     }
     fn details(&mut self, s: &Series) {
         self.detail = Some(s.id);
@@ -254,6 +268,21 @@ impl AppState {
     fn poll(&mut self, ctx: &Context) {
         self.images.poll(ctx);
         self.poll_progress(ctx);
+        let auto = self.automation.poll(ctx, &self.store);
+        if let Some(message) = auto.notify {
+            self.notify(message);
+        }
+        if auto.refresh_library {
+            self.refresh();
+        }
+        if self.tab == Tab::Automation
+            && self
+                .automation
+                .last_refresh
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+        {
+            self.automation.request_refresh(ctx, &self.store);
+        }
         if self.last_check.elapsed() > Duration::from_secs(1) {
             self.last_check = Instant::now();
             if self.work.is_none() && self.extensions.local.as_mut().is_some_and(|s| s.stopped()) {
@@ -481,6 +510,8 @@ impl AppState {
                         self.show_extensions(ui);
                     } else if self.tab == Tab::Catalog {
                         self.show_catalog(ui);
+                    } else if self.tab == Tab::Automation {
+                        self.show_automation(ui);
                     } else if self.tab == Tab::Settings {
                         self.settings(ui);
                     } else {

@@ -157,6 +157,7 @@ pub enum Icon {
     Folder,
     File,
     Stack,
+    Bolt,
 }
 pub fn icon(p: &Painter, center: Pos2, kind: Icon, color: Color32) {
     let at = |x, y| center + vec2(x, y);
@@ -249,6 +250,17 @@ pub fn icon(p: &Painter, center: Pos2, kind: Icon, color: Color32) {
             for y in [0., 4.] {
                 path(&[(-10., y), (0., y + 5.), (10., y)]);
             }
+        }
+        Icon::Bolt => {
+            path(&[
+                (2., -9.),
+                (-5., 1.),
+                (0., 1.),
+                (-2., 9.),
+                (5., -1.),
+                (0., -1.),
+                (2., -9.),
+            ]);
         }
     }
 }

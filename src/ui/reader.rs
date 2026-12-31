@@ -173,6 +173,9 @@ impl AppState {
             fullscreen: false,
             hidden: false,
         });
+        if let Err(error) = self.store.record_chapter_opened(c.id) {
+            self.notify(format!("Failed to record reading activity. {error}"));
+        }
     }
 
     pub(super) fn poll_progress(&mut self, ctx: &Context) {
