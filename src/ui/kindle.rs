@@ -464,8 +464,7 @@ impl State {
                     {
                         volume.back = Some(path);
                     }
-                    let back_path = volume.back.clone();
-                    if let Some(path) = &back_path {
+                    if let Some(path) = volume.back.clone() {
                         if ui.button("Remove back cover").clicked() {
                             volume.back = None;
                         }
@@ -606,7 +605,7 @@ impl State {
         });
         ui.heading(&summary.series);
         ui.label(format!(
-            "{} books · {} chapters · {} validated EPUBs",
+            "{} volumes · {} chapters · {} validated EPUBs",
             summary.volumes,
             summary.chapters,
             summary.files.len()
@@ -683,8 +682,12 @@ impl State {
                 note(
                     ui,
                     format!(
-                        "{} · {} bytes · {} pages · {} · Validated{part}",
-                        file.volume, file.size, file.pages, file.cover
+                        "{} · {} chapters · {} pages · {} bytes · {} · Validated{part}",
+                        file.volume,
+                        file.chapters.len(),
+                        file.pages,
+                        file.size,
+                        file.cover
                     ),
                 );
                 ui.label(file.chapters.join(" · "));

@@ -382,3 +382,162 @@ fn run(request: Request<'_>, progress: &Progress, cap: Option<u64>) -> Result<Su
     }
     Ok(summary)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kindle::{Scaling, cover::Cover, delivery::Addresses, volume::Volume};
+    use image::{Rgb, RgbImage};
+    use tempfile::tempdir;
+
+    fn make_series(root: &Path, chapters: usize, pages: usize) -> Result<Series> {
+        let path = root.join("series");
+        fs::create_dir_all(&path)?;
+        let mut series = Series {
+            title: "Split Manga".into(),
+            path: Some(path.clone()),
+            ..Default::default()
+        };
+        for chapter in 1..=chapters {
+            let dir = path.join(format!("chapter-{chapter}"));
+            fs::create_dir_all(&dir)?;
+            for page in 1..=pages {
+                RgbImage::from_pixel(64, 96, Rgb([(chapter * 40) as u8, (page * 30) as u8, 80]))
+                    .save(dir.join(format!("{page}.png")))?;
+            }
+            series.chapters.push(crate::Chapter {
+                id: chapter as u64,
+                name: format!("Chapter {chapter}"),
+                path: Some(dir),
+                pages: pages as u32,
+                ..Default::default()
+            });
+        }
+        Ok(series)
+    }
+
+    fn options(output: &Path) -> Options {
+        Options {
+            profile: "KPW5".into(),
+            quality: 80,
+            scaling: Scaling::Original,
+            output: output.into(),
+            ..Default::default()
+        }
+    }
+
+    fn make_plan(series: &Series, chapters: &[u64]) -> Result<Plan> {
+        let mut plan = Plan::default();
+        let mut volume = Volume::new(1);
+        volume.cover = Cover::None;
+        volume.chapters = chapters.to_vec();
+        plan.volumes.push(volume);
+        plan.check(series, chapters, Mode::Volumes)?;
+        Ok(plan)
+    }
+
+    fn run_capped(
+        series: &Series,
+        plan: &Plan,
+        chapters: &[u64],
+        options: &Options,
+        cap: Option<u64>,
+    ) -> Result<Summary> {
+        run(
+            Request {
+                series,
+                plan,
+                selected: chapters,
+                mode: Mode::Volumes,
+                options,
+                language: "en",
+                addresses: &Addresses::default(),
+            },
+            &Progress::default(),
+            cap,
+        )
+    }
+
+    fn split_limit(full: u64, largest_part: u64) -> u64 {
+        assert!(largest_part < full);
+        largest_part + (full - largest_part) / 2
+    }
+
+    #[test]
+    fn oversized_volume_splits_at_chapter_boundaries() -> Result<()> {
+        let temp = tempdir()?;
+        let series = make_series(temp.path(), 4, 2)?;
+        let chapters = [1, 2, 3, 4];
+        let plan = make_plan(&series, &chapters)?;
+        let full_out = temp.path().join("full");
+        fs::create_dir_all(&full_out)?;
+        let full = run_capped(&series, &plan, &chapters, &options(&full_out), None)?;
+        assert_eq!(full.files.len(), 1);
+        let mut largest_part = 0;
+        for (name, selected) in [("left", [1, 2]), ("right", [3, 4])] {
+            let out = temp.path().join(name);
+            fs::create_dir_all(&out)?;
+            let part_plan = make_plan(&series, &selected)?;
+            let part = run_capped(&series, &part_plan, &selected, &options(&out), None)?;
+            largest_part = largest_part.max(part.files[0].size);
+        }
+        let limit = split_limit(full.files[0].size, largest_part);
+        let split_out = temp.path().join("split");
+        fs::create_dir_all(&split_out)?;
+        let split = run_capped(&series, &plan, &chapters, &options(&split_out), Some(limit))?;
+        assert_eq!(split.files.len(), 2);
+        assert_eq!(split.files[0].chapters, ["Chapter 1", "Chapter 2"]);
+        assert_eq!(split.files[1].chapters, ["Chapter 3", "Chapter 4"]);
+        for (index, file) in split.files.iter().enumerate() {
+            assert_eq!(file.part, Some(index + 1));
+            assert_eq!(
+                file.path.file_name().unwrap().to_string_lossy(),
+                format!("Split_Manga_Volume_001_Part_{:02}.epub", index + 1)
+            );
+            assert!(file.size <= limit);
+            let report = validate::validate(&file.path)?;
+            assert_eq!(report.pages, 4);
+            assert_eq!(report.chapters, 2);
+        }
+        assert_eq!(split.files.iter().map(|file| file.pages).sum::<usize>(), 8);
+        Ok(())
+    }
+
+    #[test]
+    fn oversized_chapter_splits_pages_without_loss() -> Result<()> {
+        let temp = tempdir()?;
+        let series = make_series(temp.path(), 1, 4)?;
+        let chapters = [1];
+        let plan = make_plan(&series, &chapters)?;
+        let full_out = temp.path().join("full");
+        fs::create_dir_all(&full_out)?;
+        let full = run_capped(&series, &plan, &chapters, &options(&full_out), None)?;
+        assert_eq!(full.files.len(), 1);
+        let half_series = make_series(&temp.path().join("half"), 1, 2)?;
+        let half_out = temp.path().join("half-out");
+        fs::create_dir_all(&half_out)?;
+        let half = run_capped(
+            &half_series,
+            &make_plan(&half_series, &chapters)?,
+            &chapters,
+            &options(&half_out),
+            None,
+        )?;
+        let limit = split_limit(full.files[0].size, half.files[0].size);
+        let split_out = temp.path().join("split");
+        fs::create_dir_all(&split_out)?;
+        let split = run_capped(&series, &plan, &chapters, &options(&split_out), Some(limit))?;
+        assert_eq!(split.files.len(), 2);
+        assert_eq!(split.files[0].chapters, ["Chapter 1"]);
+        assert_eq!(split.files[1].chapters, ["Chapter 1"]);
+        assert_eq!(split.files[0].pages, 2);
+        assert_eq!(split.files[1].pages, 2);
+        for (index, file) in split.files.iter().enumerate() {
+            assert_eq!(file.part, Some(index + 1));
+            let report = validate::validate(&file.path)?;
+            assert_eq!(report.pages, 2);
+            assert_eq!(report.chapters, 1);
+        }
+        Ok(())
+    }
+}

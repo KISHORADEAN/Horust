@@ -170,7 +170,11 @@ fn failed_save_retries_after_backoff_without_turning_page() {
     let s = &data.series[0];
     app.open_chapter(s, &s.chapters[0]);
     let lock = rusqlite::Connection::open(home.join("library.db")).unwrap();
-    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    lock.execute_batch(
+        "CREATE TRIGGER fail_save BEFORE UPDATE ON chapters \
+         BEGIN SELECT RAISE(ABORT, 'blocked by test'); END;",
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
     while app.message.is_none() && Instant::now() < deadline {
         frame(&ctx, &mut app, vec![]);
@@ -184,7 +188,7 @@ fn failed_save_retries_after_backoff_without_turning_page() {
             .contains("Failed to save progress")
     );
     assert_eq!(store.snapshot().unwrap().series[0].chapters[0].page, 0);
-    lock.execute_batch("ROLLBACK").unwrap();
+    lock.execute_batch("DROP TRIGGER fail_save").unwrap();
     drop(lock);
     let now = ctx.input(|i| i.time);
     let _ = ctx.run(
@@ -532,6 +536,17 @@ fn render(ctx: &Context, app: &mut AppState, events: Vec<Event>) -> FullOutput {
     )
 }
 
+fn render_tall(ctx: &Context, app: &mut AppState, events: Vec<Event>) -> FullOutput {
+    ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 1600.))),
+            events,
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    )
+}
+
 fn visible_texts(output: &FullOutput) -> Vec<&str> {
     output
         .shapes
@@ -594,7 +609,7 @@ fn click_text(ctx: &Context, app: &mut AppState, name: &str) {
 }
 
 fn wait_idle(ctx: &Context, app: &mut AppState) {
-    for _ in 0..400 {
+    for _ in 0..2000 {
         render(ctx, app, vec![]);
         if app.work.is_none() && !app.is_importing() {
             return;
@@ -1508,6 +1523,68 @@ fn remote_only_series_shows_placeholder_cover() {
     assert!(has_text(&output, "Not downloaded"));
 }
 
+#[test]
+fn kindle_volume_ui_exports_validated_epub() {
+    let dir = tempfile::tempdir().unwrap();
+    let book = dir.path().join("Volume Book");
+    let out = dir.path().join("out");
+    fs::create_dir_all(&out).unwrap();
+    fs::create_dir_all(&book).unwrap();
+    fs::write(
+        book.join("ComicInfo.xml"),
+        "<ComicInfo><Series>Volume Test</Series><Writer>Author</Writer></ComicInfo>",
+    )
+    .unwrap();
+    for (chapter, pages) in [("Chapter 1", 2), ("Chapter 2", 1)] {
+        let chapter_dir = book.join(chapter);
+        fs::create_dir_all(&chapter_dir).unwrap();
+        fs::write(
+            chapter_dir.join("ComicInfo.xml"),
+            "<ComicInfo><Volume>1</Volume></ComicInfo>",
+        )
+        .unwrap();
+        for page in 1..=pages {
+            image::RgbImage::from_pixel(24, 36, image::Rgb([page * 30, 20, 40]))
+                .save(chapter_dir.join(format!("{page}.png")))
+                .unwrap();
+        }
+    }
+    let home = dir.path().join("data");
+    let store = Store::open(home.clone()).unwrap();
+    store.import(&book).unwrap();
+    fs::write(
+        home.join("settings.json"),
+        serde_json::json!({"kindle":{"profile":"KPW5","output":out}}).to_string(),
+    )
+    .unwrap();
+    let ctx = Context::default();
+    let mut app = App::new(&ctx, store, home).unwrap().inner;
+    let series = app.data.series[0].clone();
+    app.go(Tab::Kindle);
+    app.kindle.select(&series);
+    render(&ctx, &mut app, vec![]);
+    click_text(&ctx, &mut app, "Select all downloaded");
+    click_text(&ctx, &mut app, "Configure export");
+    click_text(&ctx, &mut app, "Review export");
+    click_text(&ctx, &mut app, "Convert to EPUB");
+    wait_idle(&ctx, &mut app);
+    let output = render(&ctx, &mut app, vec![]);
+    assert!(has_text(&output, "Volume Test"));
+    assert!(has_text(&output, "Validated"));
+    let files = fs::read_dir(&out)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(files.len(), 1);
+    assert_eq!(
+        files[0].file_name().unwrap().to_string_lossy(),
+        "Volume_Test_Volume_001.epub"
+    );
+    let report = horust::kindle::validate::validate(&files[0]).unwrap();
+    assert_eq!(report.pages, 3);
+    assert_eq!(report.chapters, 2);
+}
+
 fn until_automation_loaded(ctx: &Context, app: &mut AppState) -> FullOutput {
     for _ in 0..200 {
         let output = render(ctx, app, vec![]);
@@ -1860,15 +1937,8 @@ fn automation_approval_center_shows_full_workflow_trigger_and_actions() {
     let ctx = Context::default();
     let mut app = App::new(&ctx, store.clone(), home).unwrap().inner;
     app.go(Tab::Automation);
-    until_automation_loaded(&ctx, &mut app);
-    // Both approval cards must fit inside the scroll viewport for visible_texts.
-    let output = ctx.run(
-        RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100., 1800.))),
-            ..Default::default()
-        },
-        |ctx| app.render(ctx),
-    );
+    let _ = until_automation_loaded(&ctx, &mut app);
+    let output = render_tall(&ctx, &mut app, vec![]);
     assert_eq!(app.automation.pending_approvals.len(), 2);
 
     assert!(

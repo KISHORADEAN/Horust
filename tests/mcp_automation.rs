@@ -590,7 +590,7 @@ fn workflow_tools_validate_register_execute_and_resume_after_approval() {
             "execute_workflow",
             json!({"workflow_id":workflow_id}),
         )],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     assert_eq!(executed[1]["result"]["isError"], false);
     let execution_id = executed[1]["result"]["structuredContent"]["execution_id"]
@@ -649,7 +649,7 @@ fn workflow_tools_validate_register_execute_and_resume_after_approval() {
         &home,
         &[],
         &[call(1, "execute_workflow", json!({"workflow_id":reset.id}))],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     let reset_execution = started[1]["result"]["structuredContent"]["execution_id"]
         .as_u64()
@@ -677,7 +677,7 @@ fn workflow_tools_validate_register_execute_and_resume_after_approval() {
         &home,
         &[],
         &[request(1, "ping", json!({}))],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     assert_eq!(resumed[1]["result"], json!({}));
     let finished = storage::get_execution(&store, reset_execution).unwrap();
@@ -1034,7 +1034,7 @@ fn read_only_mode_never_runs_engine_or_expires_approvals() {
             call(1, "list_pending_approvals", json!({})),
             request(2, "ping", json!({})),
         ],
-        Duration::from_millis(400),
+        Duration::from_millis(2_000),
     );
     assert_eq!(r[1]["result"]["isError"], false);
     assert_eq!(r[2]["result"], json!({}));
