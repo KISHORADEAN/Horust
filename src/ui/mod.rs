@@ -1,6 +1,7 @@
 mod cache;
 mod catalog;
 mod extensions;
+mod kindle;
 mod reader;
 mod report;
 mod shelf;
@@ -29,15 +30,17 @@ enum Tab {
     Updates,
     Catalog,
     Extensions,
+    Kindle,
     Settings,
 }
-const TABS: [(Tab, &str, Icon); 7] = [
+const TABS: [(Tab, &str, Icon); 8] = [
     (Tab::Shelf, "Library", Icon::Books),
     (Tab::Favorite, "Favorites", Icon::Heart),
     (Tab::History, "History", Icon::Clock),
     (Tab::Updates, "Updates", Icon::New),
     (Tab::Catalog, "Catalog", Icon::Globe),
     (Tab::Extensions, "Extensions", Icon::Stack),
+    (Tab::Kindle, "Send to Kindle", Icon::File),
     (Tab::Settings, "Settings", Icon::Settings),
 ];
 
@@ -48,6 +51,7 @@ struct Prefs {
     mode: Mode,
     newest: bool,
     fit_width: bool,
+    kindle: horust::kindle::Preferences,
 }
 
 #[derive(Default)]
@@ -64,6 +68,7 @@ enum Completed {
     Catalog(String, Vec<opds::Entry>),
     Extensions(Box<extensions::Response>),
     Backup(BackupReport),
+    Kindle(Box<kindle::Finished>),
 }
 type Work = mpsc::Receiver<Result<Completed>>;
 
@@ -85,6 +90,7 @@ struct AppState {
     progress: reader::Progress,
     catalog: Catalog,
     extensions: extensions::State,
+    kindle: kindle::State,
     work: Option<Work>,
     message: Option<(String, Instant)>,
     last_check: Instant,
@@ -115,6 +121,7 @@ impl App {
             store,
             home,
             data,
+            kindle: kindle::State::new(&prefs.kindle),
             prefs,
             tab: Tab::Shelf,
             detail: None,
@@ -276,7 +283,9 @@ impl AppState {
             {
                 self.extensions.local.take();
             }
+            self.kindle.progress.take();
             match result {
+                Ok(Completed::Kindle(result)) => self.kindle.finished(ctx, *result),
                 Ok(Completed::Extensions(response)) => self.receive_extension(ctx, *response),
                 Ok(Completed::Backup(report)) => {
                     self.refresh();
@@ -361,14 +370,14 @@ impl AppState {
                     logo(ui.painter(), rect);
                     ui.label(RichText::new("Horust").size(24.).strong());
                 });
-                ui.add_space(28.);
+                ui.add_space(18.);
                 for (tab, label, symbol) in TABS {
                     if tab == Tab::Settings {
                         ui.separator();
                         ui.add_space(3.);
                     }
                     let (rect, response) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 42.), Sense::click());
+                        ui.allocate_exact_size(vec2(ui.available_width(), 39.), Sense::click());
                     let active = self.tab == tab;
                     let color = if active {
                         accent(ui)
@@ -466,6 +475,8 @@ impl AppState {
                         .and_then(|id| data.series.iter().find(|s| s.id == id));
                     if let Some(s) = current {
                         self.show_detail(ui, s);
+                    } else if self.tab == Tab::Kindle {
+                        self.show_kindle(ui, &data);
                     } else if self.tab == Tab::Extensions {
                         self.show_extensions(ui);
                     } else if self.tab == Tab::Catalog {
@@ -486,7 +497,13 @@ impl AppState {
                         ui.horizontal(|ui| {
                             if self.work.is_some() {
                                 ui.spinner();
-                                if let Some(progress) = &self.extensions.progress {
+                                if let Some(progress) = &self.kindle.progress {
+                                    ui.label(progress.message());
+                                    if ui.small_button("Cancel").clicked() {
+                                        progress.cancel();
+                                    }
+                                    ctx.request_repaint_after(Duration::from_millis(100));
+                                } else if let Some(progress) = &self.extensions.progress {
                                     let text = progress.message();
                                     if !text.is_empty() {
                                         ui.label(text);

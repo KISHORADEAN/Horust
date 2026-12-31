@@ -1,3 +1,4 @@
+pub mod kindle;
 pub mod library;
 pub mod opds;
 pub mod suwayomi;
