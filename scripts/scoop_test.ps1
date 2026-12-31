@@ -2,9 +2,13 @@
 $ErrorActionPreference = 'Stop'
 $env:SCOOP = Join-Path $env:RUNNER_TEMP 'scoop-test'
 $env:HORUST_HOME = Join-Path $env:RUNNER_TEMP 'scoop-test-profile'
-$cli = (Resolve-Path 'scoop-cli/bin/scoop.ps1').Path
+$core = Join-Path $env:SCOOP 'apps/scoop/current'
+$shims = Join-Path $env:SCOOP 'shims'
 $bucket = Join-Path $env:SCOOP 'buckets/horust/bucket'
-New-Item -ItemType Directory -Force $bucket, $env:HORUST_HOME | Out-Null
+New-Item -ItemType Directory -Force $bucket, $env:HORUST_HOME, $shims, (Split-Path $core) | Out-Null
+Move-Item 'scoop-cli' $core
+$cli = Join-Path $core 'bin/scoop.ps1'
+$env:PATH = "$shims;$env:PATH"
 $marker = Join-Path $env:HORUST_HOME 'settings.json'
 Set-Content $marker 'preserve'
 $manifest = Get-Content 'metadata/scoop/bucket/horust.json' -Raw | ConvertFrom-Json
@@ -20,7 +24,7 @@ try {
         try { Invoke-WebRequest -Uri "http://127.0.0.1:$port/" | Out-Null; break }
         catch { Start-Sleep -Milliseconds 100 }
     }
-    & $cli install horust/horust
+    & $cli install --no-update-scoop horust/horust
     if ($LASTEXITCODE -ne 0) { throw 'Scoop install failed' }
     $manifest.version = $version
     $manifest | ConvertTo-Json -Depth 10 | Set-Content $path -Encoding utf8
@@ -30,7 +34,8 @@ try {
     if ((Get-Content "$current/manifest.json" -Raw | ConvertFrom-Json).version -ne $version) {
         throw 'Scoop version mismatch'
     }
-    if ((& "$current/horust-mcp.exe" --version) -ne "horust-mcp $version") { throw 'MCP version mismatch' }
+    if ((& "$shims/horust-mcp.exe" --version) -ne "horust-mcp $version") { throw 'MCP version mismatch' }
+    if ((& "$shims/horust.exe" --version) -ne "horust $version") { throw 'GUI version mismatch' }
     & $cli uninstall horust
     if ($LASTEXITCODE -ne 0 -or (Test-Path "$current/horust.exe")) { throw 'Scoop uninstall failed' }
     if ((Get-Content $marker) -ne 'preserve') { throw 'Scoop changed profile data' }
