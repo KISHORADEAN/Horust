@@ -1,0 +1,74 @@
+name: Bug report
+description: Report a bug with enough detail to reproduce it.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Do not include secrets, tokens, private library data, or full personal files. Redact anything sensitive.
+  - type: checkboxes
+    id: prerequisites
+    attributes:
+      label: Prerequisites
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I can share a minimized reproduction or the exact steps.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: Horust version / build
+      description: From the app, `horust --version`, or the release asset name.
+      placeholder: v0.3.1 / source build / commit
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and architecture
+      description: e.g. macOS 15 arm64, Windows 11 x64, Ubuntu 24.04 x64.
+    validations:
+      required: true
+  - type: input
+    id: artifact
+    attributes:
+      label: Artifact / install method
+      description: DMG, ZIP, EXE, DEB, AppImage, TAR.GZ, source build, package manager.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps. Include import paths/commands without private content.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the error text/logs if available. Redact secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Checksum result, archive/asset name, screenshot (no private data), or log excerpt.
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround / impact
+      description: Is there a workaround? How severely does this affect use?
