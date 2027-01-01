@@ -62,6 +62,8 @@ Filename: "{app}\horust.exe"; Description: "{cm:LaunchProgram,Horust}"; Flags: n
 function NeedsAddPath(Param: string): boolean;
 var
   OrigPath: string;
+  AppDir, AddedPath: string;
+  Idx: Integer;
 begin
   if (AddedPath <> '') and (CompareText(AddedPath, ExpandConstant('{app}')) <> 0) then
       exit;
