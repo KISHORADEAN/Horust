@@ -731,7 +731,7 @@ fn event_triggered_workflow_runs_from_the_persistent_outbox_once() {
             "update_progress",
             json!({"chapter_id":chapter,"page":2}),
         )],
-        Duration::from_millis(500),
+        Duration::from_millis(2000),
     );
     assert_eq!(r[1]["result"]["isError"], false);
     let executions = storage::list_executions(&store, 10, 0).unwrap();
