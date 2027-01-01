@@ -1,10 +1,10 @@
-# Horust v0.3.1 — release notes (prepared, not published)
+# Horust v0.3.1 — release notes
 
-> **Status:** prepared for v0.3.1. The tag, GitHub Release, `HORUST_PUBLISH`, package-manager publications, WinGet submission, and production signing/notarization have **not** been performed. Verify all downloads from the official release page after publication; this document does not contain checksums or download URLs for unpublished artifacts.
+> **Status:** v0.3.1 GitHub Release. This document is the release description for the 11 verified assets. Package-manager publication (Homebrew/Scoop/APT/WinGet) is separate and requires credentials/environment approvals; see `docs/DISTRIBUTION.md` for the current status. Verify downloads from the official release page.
 
 ## Overview
 
-Horust v0.3.1 is a desktop manga reader for Windows, macOS, and Linux with a local library, OPDS 1.2 catalog access, Suwayomi-based Android extensions, a built-in MCP server and workflow automation, and volume-based EPUB export for Kindle. The distribution implementation builds and verifies the full asset set, package-manager metadata, checksums/sidecars, and APT metadata. Public publication is owner-controlled.
+Horust v0.3.1 is a desktop manga reader for Windows, macOS, and Linux with a local library, OPDS 1.2 catalog access, Suwayomi-based Android extensions, a built-in MCP server and workflow automation, and volume-based EPUB export for Kindle. The distribution implementation builds and verifies the full asset set, package-manager metadata, checksums/sidecars, and APT metadata. The GitHub Release and assets are published by the release workflow; package-manager publication is separate.
 
 This release consolidates the distribution hardening, signed APT pool manifests, exact repository tree/asset verification, build provenance, and the professional documentation/release notes.
 
@@ -47,14 +47,14 @@ This release consolidates the distribution hardening, signed APT pool manifests,
 
 ## Platform downloads
 
-The first public Release is not published yet. When it is, the expected asset names are:
+The v0.3.1 GitHub Release includes:
 
 - macOS: `Horust-macos-universal.dmg`, `Horust-macos-universal.zip`
 - Windows: `Horust-windows-x64-setup.exe`, `Horust-windows-x64-portable.zip`
 - Linux: `horust-linux-x64.deb`, `horust-linux-x64.AppImage`, `horust-linux-x64.tar.gz`
 - MCP: `horust-mcp-macos-arm64.zip`, `horust-mcp-macos-x86_64.zip`, `horust-mcp-windows-x64.zip`, `horust-mcp-linux-x64.tar.gz`
 
-Each has a `.sha256` sidecar; `SHA256SUMS.txt` lists the full set. Package managers are not publicly available yet: Homebrew/Scoop repos are README-only placeholders, APT has no published repository, and WinGet manifests are prepared but not submitted.
+Each has a `.sha256` sidecar; `SHA256SUMS.txt` lists the full set. Package-manager publication is separate: Homebrew/Scoop/APT/WinGet require credentials/environment approvals; see `docs/DISTRIBUTION.md` for the current status.
 
 ## Installation and upgrade
 
@@ -71,15 +71,15 @@ Each has a `.sha256` sidecar; `SHA256SUMS.txt` lists the full set. Package manag
 - OPDS 1.2 supports single-origin links without redirects and CBZ/ZIP archives up to 512 MiB; search filters the current page.
 - The reader loads one page up to 64 MiB compressed; images above 32 megapixels/GPU limits may be downscaled.
 - Intel macOS runtime execution is not verified; the universal build includes an x86_64 slice.
-- macOS notarization, Windows Authenticode, Intel runtime testing, APT live publication/verification, and WinGet index acceptance are pending.
-- Package managers are not publicly available until their repositories/indexes are verified.
+- macOS notarization, Windows Authenticode, Intel runtime testing, and live APT/Homebrew/Scoop/WinGet publication are not performed.
+- Package-manager publication requires credentials/environment approvals; see `docs/DISTRIBUTION.md`. APT must never be published unsigned or with unverifiable metadata.
 
 ## Verification evidence
 
 - Python release tests: **39/39** pass (including APT signature/fingerprint/missing/extra/modified/secret/full-tree/build-info cases).
 - Rust: 133/133 normal (132 on Windows), 135/135 with Android fixtures; `cargo fmt`/`clippy` clean.
 - Distribution artifacts: **11/11** verified with `release.py check/validate`, `SHA256SUMS.txt`, and `check_package.py` from the CI `verified-release` artifact.
-- CI: build/prepare/status green on the distribution head (runs `53123685499` on `ce8257f`, `53122611374` on `6b21dd3`, `53115597805` on `337a60f`); tag-gated release/packages/verify/winget skipped (not a tag/`HORUST_PUBLISH`). The final documentation/test commit will trigger a new CI run.
+- CI: build/prepare/status green on the pre-release source (run `53135960435`); the `v0.3.1` tag run is the official release build. Tag-gated release/packages/verify/winget run only with `HORUST_PUBLISH=true` and environment approvals.
 
 ## Implementation history
 
@@ -87,11 +87,11 @@ Each has a `.sha256` sidecar; `SHA256SUMS.txt` lists the full set. Package manag
 - Documentation: `dc3c30e` (report/CLI paths), `ce8257f` (pre-merge audit), and the v0.3.1 documentation/release notes prepared in this tree.
 - The main branch was at `b6325ee` at the start of this completion pass; documentation and APT regression/security-error hardening follow in separate commits.
 
-## Owner actions before public release
+## Required approvals/credentials for full distribution
 
-1. Bootstrap the APT signed pool manifest and provision `HORUST_APT_SIGNING_KEY`, `HORUST_APT_FINGERPRINT`, and a dedicated repository token; run live APT publish/verify.
-2. Set `HORUST_PUBLISH=true`, create/tag `v0.3.1`, approve the release/package environments, and publish in the documented order; verify the release/assets/repositories.
-3. Complete macOS notarization/stapling, Windows Authenticode/timestamp, Intel runtime testing, and WinGet submission/index acceptance if required for the announcement.
+1. Approve the `release`, `tap`, `scoop`, and `apt` GitHub environments (required reviewer KISHORADEAN).
+2. Provision `HORUST_APT_SIGNING_KEY`, `HORUST_APT_FINGERPRINT`, and a dedicated `HORUST_REPOSITORY_TOKEN`; without them APT/Homebrew/Scoop publishing is blocked. `HORUST_PUBLISH` is set to true for the tag run.
+3. Complete macOS notarization/stapling, Windows Authenticode/timestamp, Intel runtime testing, and WinGet submission/index acceptance.
 4. Update the README screenshot section, repository description/topics, and any live URLs after publication; re-run checks and record results in `RELEASE_READINESS_REPORT.md`.
 
-No production publication or credential exposure has been performed.
+This document is the v0.3.1 GitHub Release description. Package-manager publication status is reported in `docs/DISTRIBUTION.md`; no credentials are exposed here.
