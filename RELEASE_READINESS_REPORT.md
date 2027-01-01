@@ -371,7 +371,7 @@ Both are in the distribution worktree on `feat/complete-distribution`, added in 
 
 ## 12. Final completion pass (v0.3.1 documentation and APT hardening)
 
-This section supersedes the pre-merge status in sections 1–11. The distribution implementation was merged through PR #5 at merge commit `b6325ee` (`ce8257f` feature head). The completion pass adds the v0.3.1 README/docs/release notes, GitHub templates/SECURITY, APT signature/fingerprint/missing/extra/modified/secret/full-tree regression tests, and clearer signature-error handling. The final main SHA is the commit containing this section; the commit log/PR records it.
+This section supersedes the pre-merge status in sections 1–11. The distribution implementation was merged through PR #5 at merge commit `b6325ee` (`ce8257f` feature head). The completion pass adds the v0.3.1 README/docs/release notes, GitHub templates/SECURITY, APT signature/fingerprint/missing/extra/modified/secret/full-tree regression tests, clearer signature-error handling, the Windows uninstaller PATH cleanup/marker validation, and the automation test timeout. Content/docs head: `f74a8da2087856d8ae8623fa01198d53c4b256ce`; this section is committed in a report-only commit after it, and the final main HEAD is that report commit.
 
 ### Classification
 
@@ -385,7 +385,7 @@ This section supersedes the pre-merge status in sections 1–11. The distributio
 | Python tests | TESTED | 39/39 pass, including APT symlink/missing/extra/modified, invalid signature, wrong fingerprint, missing manifest/release metadata, secret files, full-tree mismatch, build-info mismatch, and publish allowlists. |
 | Rust tests | TESTED | All test binaries pass; 133/133 normal (132 Windows), 135/135 with Android fixtures; fixture-gated ignored tests documented. |
 | Formatting/lint/compile | TESTED | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, py_compile, actionlint clean. |
-| CI | TESTED/PASS | Build/prepare/status green on `ce8257f` (run `53123685499`; prior `53122611374`, `53115597805` green); tag-gated release/packages/verify/winget skipped (not a tag/`HORUST_PUBLISH`). The final docs/APT commit will trigger a new CI run. |
+| CI | TESTED/PASS | Final run `53133317695` green on `f74a8da` (build/prepare/status); tag-gated release/packages/verify/winget skipped (not a tag/`HORUST_PUBLISH`). Earlier green runs: `53123685499`, `53122611374`, `53115597805`. The Windows uninstall/PATH regression and automation timeout fixes are included; the report-only commit will run CI again (docs-only). |
 | APT security | PREPARED/TESTED (fixtures) | Signed manifest/signature/fingerprint, symlink/non-regular rejection, allowlist, full tree equality, DEB blob equality, InRelease/Release.gpg/Release verification, missing/extra/modified/secret cases. Live publish/verify NOT RUN; first publish needs a bootstrapped signed manifest and key/fingerprint/token. |
 | Homebrew | PREPARED/BLOCKED | Tap is README-only; Cask generation/validation ready; no publication/token/verified Cask. |
 | Scoop | PREPARED/BLOCKED | Bucket is README-only; manifest generation/validation ready; no publication/token/verified manifest. |
@@ -397,7 +397,7 @@ This section supersedes the pre-merge status in sections 1–11. The distributio
 | Workflow hardening | TESTED/PASS | Release gate: tag + `HORUST_PUBLISH=true` + repo; main merge does not publish; build-info commit/tag; exact assets; allowlists/full tree; APT signatures/fingerprint; least privilege/timeouts/concurrency; retry/fast-forward/verify. Live publish NOT TESTED. |
 | GitHub repository quality | COMPLETE (files) | Issue forms, PR template, SECURITY.md added; description/topics/settings may still need owner update (not claimed). |
 | Release readiness | PREPARED / READY WITH DOCUMENTED LIMITATIONS | Safe code/docs/artifact/test preparation is complete; public release publication is blocked on owner approval/credentials/signing/live verification. |
-| Remaining blockers | BLOCKED | APT bootstrap/fingerprint/token; `HORUST_PUBLISH`/tag/release; signing/notarization/Authenticode; WinGet submission; Intel runtime; live verify; screenshots/metadata; final CI; no force-push. |
+| Remaining blockers | BLOCKED | APT bootstrap/fingerprint/token; `HORUST_PUBLISH`/tag/release; signing/notarization/Authenticode; WinGet submission; Intel runtime; live verify; screenshots/metadata; no force-push. Final CI is green on `f74a8da`; the report-only commit runs CI again (docs-only). |
 
 ### Exact owner actions before public release
 
