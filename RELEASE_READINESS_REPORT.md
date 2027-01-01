@@ -366,3 +366,26 @@ The audit/hardening did not perform these actions. They are owner-approved relea
 Both are in the distribution worktree on `feat/complete-distribution`, added in local commits (docs commits `68b3884`/`10ef155`, hardening commit after). The audited source remains `0f583d0` (7 commits ahead of `main`); the docs/reports/hardening are additional commits and are not part of the audited source. The branch was not merged to `main`; no tags/releases/`HORUST_PUBLISH`/production metadata were created or pushed.
 
 **Bottom line:** the distribution implementation is sound, the hardening is implemented and fixture-tested, and the branch is ready for a human-reviewed PR. It is not a complete public distribution: the owner must merge/review, enable the repository protections/credentials, run the new CI, create/tag, approve the live release/package run, and complete the signing/Intel/WinGet/APT Pages decisions documented above.
+
+---
+
+## 12. Final pre-merge audit and updates (head 6b21dd3)
+
+This section supersedes the 20/20 and pre-audit SHA references above. The security/fix commit is `6b21dd394a310e8ae0c11eb30a245c8572729ed9` on `feat/complete-distribution`; a documentation-only commit follows. CI run `53122611374` is green on `6b21dd3` (build macos/linux/windows, prepare, status; release/packages/verify skipped, tag-gated). `python3.11 scripts/test_release.py` is **33/33**; actionlint, py_compile, cargo fmt/clippy are clean; `cargo test --locked` is 133/133 normal (132 Windows) with one parallel-suite flake in `approval_required_mode_gates_every_writing_workflow_action_from_other_modes` that passed in isolation and on a full rerun (unrelated to the Python/workflow changes); 135/135 only with the Android fixtures.
+
+### APT pool poisoning and signatures
+- `scripts/apt_repo.py` now writes `pool-manifest.sha256` and detached `pool-manifest.sha256.asc` covering every pool file (old + new), signs them with the same key as `InRelease`/`Release`, and verifies the manifest after signing.
+- Before copying a seed, the build verifies the seed manifest signature with `gpgv` and the expected fingerprint (`gpg --show-keys`), then verifies every manifest entry; missing, extra, or changed pool files are rejected. A seed without a signed manifest is refused. The first live publish requires a one-time bootstrap: review the seed pool, then create/sign/commit `pool-manifest.sha256`/`.asc` with the APT key (or publish a controlled initial snapshot). The build will not silently trust an unsigned pool.
+- `scripts/publish.py` now has an explicit per-target publish allowlist (tap/scoop exactly one file; APT only `dists/`, `pool/`, and fixed root files, and requires the manifest/signature), rejects symlinks, and `verify_target` compares the full remote tree to the local metadata tree. APT verification also checks the pool `.deb` blob equals the release asset, verifies the manifest signature/entries, and verifies `InRelease`/`Release.gpg`/`Release` signatures with the expected fingerprint; `APT_FINGERPRINT` is required.
+
+### Release integrity and GitHub Actions
+- `prepare` writes `build-info.json` (commit/tag) into the `verified-release` artifact; the `release` job verifies it against the checked-out tag commit before `prepare`/`publish`. This binds the published bytes to the tagged commit (still not cryptographic provenance/attestation; add `actions/attest-build-provenance` or a signed build manifest if that is required).
+- `check_release`/`verify_release` use the tag endpoint and require the exact asset set (11 assets + 11 sidecars + `SHA256SUMS.txt`, no extras/missing); `verify_all` calls `verify_release`.
+- Workflow hardening: `persist-credentials: false` on build/prepare; `APT_FINGERPRINT` on verify; job timeouts; `contents: read` at workflow level with job-level write only for release/packages; environment-scoped tokens; no `pull_request_target`; tags constrained; APT key via stdin/temp `GNUPGHOME` and unset.
+
+### Remaining blockers / owner actions
+1. Bootstrap a signed APT manifest before the first live APT publish (or approve a controlled initial snapshot); the build refuses an unsigned/missing manifest.
+2. Provision `HORUST_APT_FINGERPRINT` and the APT public key/manifest; run the live `verify` job against the real repos. Live publish/verify remains NOT TESTED.
+3. Add cryptographic build provenance/attestation if the tagged-commit binding via `build-info.json` is not sufficient.
+4. Live `HORUST_PUBLISH`, tags, releases, and public package metadata remain disabled; public repos are README-only placeholders. No secrets were provisioned or exposed.
+5. History-only commit hygiene (bundling/merge message/net-zero hunks) remains un-rewritten; no force-push was used. The net diff vs `main` is distribution-scoped and clean.

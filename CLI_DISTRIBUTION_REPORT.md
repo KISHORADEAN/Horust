@@ -58,3 +58,16 @@ For the JSON-RPC smoke, pipe `initialize`, `notifications/initialized`, `tools/l
 ## 6. Conclusion
 
 The standalone MCP distribution is complete for the four expected builds: contents, architectures, version, and checksums all match the release set. Native/CI execution is verified for arm64 macOS, Windows x64, and Linux x64; the macOS x86_64 build is verified structurally only. No Intel runtime or unsupported architecture is claimed.
+
+---
+
+## 7. Final audit addendum (security head 6b21dd3)
+
+The standalone MCP archives themselves are unchanged by the pre-merge security work. The release-script hardening around them is now covered by 33/33 `scripts/test_release.py` tests, including:
+
+- signed `pool-manifest.sha256`/`.asc` generation and verification in `scripts/apt_repo.py`, with seed manifest signature/entry checks and tamper/extra rejection;
+- explicit publish allowlists and full remote/local tree equality in `scripts/publish.py`, plus APT pool `.deb` blob equality and `InRelease`/`Release.gpg`/`Release` signature/fingerprint verification;
+- `build-info.json` commit/tag provenance checked against the tagged commit in the release workflow;
+- workflow least-privilege/`persist-credentials: false`/timeouts and `APT_FINGERPRINT` on verify.
+
+CI run `53122611374` is green on `6b21dd3` (build/prepare/status; tag-gated publish/verify skipped). Actionlint, py_compile, cargo fmt/clippy, and 33/33 script tests pass. The first live APT publish still requires bootstrapping a signed pool manifest, and live publish/verify remains NOT TESTED; see `RELEASE_READINESS_REPORT.md` section 12 for the exact remaining owner actions.
