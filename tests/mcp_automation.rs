@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 fn book(home: &Path, title: &str) -> PathBuf {
@@ -34,6 +34,19 @@ fn call(id: u32, name: &str, args: Value) -> Value {
 }
 
 fn exchange(home: &Path, args: &[&str], requests: &[Value], wait: Duration) -> Vec<Value> {
+    exchange_while_open(home, args, requests, || {
+        if !wait.is_zero() {
+            thread::sleep(wait);
+        }
+    })
+}
+
+fn exchange_while_open(
+    home: &Path,
+    args: &[&str],
+    requests: &[Value],
+    wait: impl FnOnce(),
+) -> Vec<Value> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_horust-mcp"));
     command.args(args);
     let mut child = command
@@ -60,9 +73,7 @@ fn exchange(home: &Path, args: &[&str], requests: &[Value], wait: Duration) -> V
         writeln!(input, "{req}").unwrap();
     }
     input.flush().unwrap();
-    if !wait.is_zero() {
-        thread::sleep(wait);
-    }
+    wait();
     drop(input);
     let output = child.wait_with_output().unwrap();
     assert!(
@@ -720,7 +731,7 @@ fn event_triggered_workflow_runs_from_the_persistent_outbox_once() {
             "update_progress",
             json!({"chapter_id":chapter,"page":2}),
         )],
-        Duration::from_millis(500),
+        Duration::from_millis(2000),
     );
     assert_eq!(r[1]["result"]["isError"], false);
     let executions = storage::list_executions(&store, 10, 0).unwrap();
@@ -1039,6 +1050,28 @@ fn read_only_mode_never_runs_engine_or_expires_approvals() {
     );
 }
 
+fn wait_for_execution(store: &Store, step: usize, status: ExecutionStatus) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let executions = storage::list_executions(store, 10, 0).unwrap();
+        if let [execution] = executions.as_slice()
+            && execution.status == status
+            && (status == ExecutionStatus::Completed
+                || execution
+                    .steps
+                    .get(step)
+                    .is_some_and(|s| s.status == automation::StepStatus::WaitingForApproval))
+        {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Timed out waiting for {status:?} at step {step}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes() {
     let temp = tempfile::tempdir().unwrap();
@@ -1086,7 +1119,7 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
         .as_u64()
         .unwrap();
     storage::decide_approval(&store, trigger_approval, true).unwrap();
-    let triggered = exchange(
+    let triggered = exchange_while_open(
         &home,
         &["--approval-required"],
         &[call(
@@ -1098,7 +1131,7 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
                 "approval_id": trigger_approval,
             }),
         )],
-        Duration::from_millis(2_000),
+        || wait_for_execution(&store, 0, ExecutionStatus::WaitingForApproval),
     );
     assert_eq!(triggered[1]["result"]["isError"], false);
 
@@ -1125,11 +1158,11 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
     assert_eq!(pending[0].tool, "update_book_metadata");
 
     storage::decide_approval(&store, pending[0].id, true).unwrap();
-    let _ = exchange(
+    let _ = exchange_while_open(
         &home,
         &["--approval-required"],
         &[request(1, "ping", json!({}))],
-        Duration::from_millis(2_000),
+        || wait_for_execution(&store, 1, ExecutionStatus::WaitingForApproval),
     );
     let after_first = storage::get_execution(&store, waiting.id).unwrap();
     assert_eq!(after_first.status, ExecutionStatus::WaitingForApproval);
@@ -1155,11 +1188,11 @@ fn approval_required_mode_gates_every_writing_workflow_action_from_other_modes()
     assert_eq!(pending[0].tool, "add_category");
 
     storage::decide_approval(&store, pending[0].id, true).unwrap();
-    let _ = exchange(
+    let _ = exchange_while_open(
         &home,
         &["--approval-required"],
         &[request(1, "ping", json!({}))],
-        Duration::from_millis(2_000),
+        || wait_for_execution(&store, 2, ExecutionStatus::Completed),
     );
     let finished = storage::get_execution(&store, waiting.id).unwrap();
     assert_eq!(

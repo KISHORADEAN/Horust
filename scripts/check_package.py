@@ -10,7 +10,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
+import plistlib
+import re
 import zipfile
+
+
+VERSION = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
 
 
 def require(ok, message):
@@ -21,7 +27,8 @@ def require(ok, message):
 def verify_sha256(package):
     sha_path = Path(str(package) + ".sha256")
     require(sha_path.is_file(), f"Missing checksum file: {sha_path}")
-    expected = sha_path.read_text(encoding="ascii").split()[0]
+    expected, name = sha_path.read_text(encoding="ascii").split()
+    require(name == package.name, "Checksum belongs to another artifact")
     require(hashlib.sha256(package.read_bytes()).hexdigest() == expected, "Checksum mismatch")
 
 
@@ -31,8 +38,9 @@ def check_architecture(target, data, arch):
         require(data[:2] == b"MZ" and data[start:start + 6] == b"PE\0\0\x64\x86", "Expected PE x64")
     elif target == "linux":
         require(data.startswith(b"\x7fELF\x02\x01") and data[18:20] == b"\x3e\0", "Expected ELF x64")
-    elif arch == "arm64":
-        require(struct.unpack_from("<II", data) == (0xFEEDFACF, 0x0100000C), "Expected arm64 Mach-O")
+    elif arch in ("arm64", "x86_64"):
+        cpu = 0x0100000C if arch == "arm64" else 0x01000007
+        require(struct.unpack_from("<II", data) == (0xFEEDFACF, cpu), "Unexpected Mach-O slice")
     else:
         magic, count = struct.unpack_from(">II", data)
         require(magic == 0xCAFEBABE and count == 2, "Expected universal Mach-O")
@@ -48,7 +56,14 @@ def check_mcp(binary, home):
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_library", "arguments": {}}},
     ]
-    for args, count in [([], 30), (["--read-only"], 13)]:
+    for flag in ("--help", "--version"):
+        response = subprocess.check_output([str(binary), flag], text=True, timeout=15,
+                                           env={**os.environ, "HORUST_HOME": str(home)})
+        require(("Usage: horust-mcp" if flag == "--help" else f"horust-mcp {VERSION}") in response,
+                "Unexpected CLI output")
+    require(not home.exists(), "CLI flags created a library")
+    for args, count in [([], 30), (["--read-only"], 13), (["--approval-required"], 30)]:
+
         response = subprocess.run(
             [str(binary), *args], input="".join(json.dumps(m) + "\n" for m in messages),
             env={**os.environ, "HORUST_HOME": str(home)}, text=True,
@@ -56,6 +71,7 @@ def check_mcp(binary, home):
         )
         hello, catalog, library = map(json.loads, response.stdout.splitlines())
         require(hello["result"]["serverInfo"]["name"] == "horust-mcp", "Wrong server name")
+        require(hello["result"]["serverInfo"]["version"] == VERSION, "MCP version mismatch")
         require(len(catalog["result"]["tools"]) == count, "Unexpected tool count")
         require(library["result"]["structuredContent"]["series"] == [], "Unexpected library contents")
 
@@ -65,30 +81,36 @@ def host_platform():
 
 
 def check_portable_archive(package, host):
-    target = package.name.split("-")[2]
-    arch = package.name.split("-")[3].split(".")[0]
+    match = re.fullmatch(r"(?:Horust|horust|horust-mcp)-(macos|windows|linux)-(universal|arm64|x86_64|x64)(?:-portable)?\.(?:zip|tar\.gz)", package.name)
+    require(match is not None, f"Unknown package name {package.name}")
+    target, arch = match.groups()
+    standalone = package.name.startswith("horust-mcp-")
+    root = package.name.removesuffix(".tar.gz").removesuffix(".zip") if standalone else f"Horust-{VERSION}-{target}-{arch}"
     ext = ".exe" if target == "windows" else ""
     with tempfile.TemporaryDirectory() as temp:
-        for name in ("horust", "horust-mcp"):
+        for name in (("horust-mcp",) if standalone else ("horust", "horust-mcp")):
             filename = name + ext
+            expected = f"{root}/{filename}"
+            if target == "macos" and not standalone:
+                expected = f"{root}/Horust.app/Contents/MacOS/{filename}"
             if target == "linux":
                 with tarfile.open(package) as tar:
-                    member, = [m for m in tar.getmembers() if Path(m.name).name == filename]
+                    member, = [m for m in tar.getmembers() if m.name == expected]
                     require(member.isfile() and member.mode & 0o111, "Missing executable bit")
                     payload = tar.extractfile(member).read()
             else:
                 with zipfile.ZipFile(package) as archive:
-                    member, = [m for m in archive.infolist() if Path(m.filename).name == filename]
+                    member, = [m for m in archive.infolist() if m.filename == expected]
                     if target == "macos":
                         require((member.external_attr >> 16) & 0o111, "Missing executable bit")
                     payload = archive.read(member)
             check_architecture(target, payload, arch)
-            if host == target and name == "horust-mcp":
+            if host == target and name == "horust-mcp" and (arch != "x86_64" or platform.machine() == "x86_64"):
                 exe = Path(temp) / filename
                 exe.write_bytes(payload)
                 exe.chmod(0o755)
                 check_mcp(exe, Path(temp) / "library")
-    print(package.name, "OK", "(includes MCP smoke test)" if target == host else "(static checks only)")
+    print(package.name, "OK", "(static checks only)" if target != host or (arch == "x86_64" and platform.machine() != "x86_64") else "(includes MCP smoke test)")
 
 
 def check_dmg(package, host):
@@ -111,6 +133,10 @@ def check_dmg(package, host):
                     "Missing /Applications symlink in DMG")
             app = mount / "Horust.app"
             require(app.is_dir(), "Missing Horust.app in DMG")
+            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+            require(info["CFBundleShortVersionString"] == VERSION and info["CFBundleExecutable"] == "horust",
+                    "Wrong application version or executable")
+            require((app / "Contents/Resources/Horust.icns").is_file(), "Missing application icon")
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)],
                            check=True, capture_output=True, text=True)
             for name in ("horust", "horust-mcp"):
@@ -118,10 +144,19 @@ def check_dmg(package, host):
                 require(binary.is_file() and os.access(binary, os.X_OK), f"Missing executable {name} in DMG")
                 check_architecture("macos", binary.read_bytes(), arch)
             check_mcp(app / "Contents/MacOS/horust-mcp", Path(temp) / "library")
+            check_gui_flags(app / "Contents/MacOS/horust", Path(temp) / "gui")
         finally:
             subprocess.run(["hdiutil", "detach", str(mount), "-force"],
-                           check=False, capture_output=True, text=True)
+                           check=True, capture_output=True, text=True)
     print(package.name, "OK (includes MCP smoke test)")
+
+
+def check_gui_flags(binary, home):
+    for arg, expected in [("--version", f"horust {VERSION}"), ("--help", "Usage: horust")]:
+        result = subprocess.check_output([str(binary), arg], timeout=15, text=True,
+                                         env={**os.environ, "HORUST_HOME": str(home)})
+        require(expected in result, "Unexpected desktop CLI output")
+    require(not home.exists(), "Desktop CLI opened the library")
 
 
 def check_windows_installer(package):
@@ -142,11 +177,12 @@ def check_deb(package, host):
         print(package.name, "OK (static ar header check only)")
         return
     info = subprocess.check_output([dpkg_deb, "--info", str(package)], text=True)
-    require("Package: horust" in info and "Depends:" in info, "Missing Package/Depends in .deb control")
+    require(all(field in info for field in ("Package: horust", "Depends:", "Architecture: amd64", f"Version: {VERSION}")),
+            "Incorrect Debian package metadata")
     with tempfile.TemporaryDirectory() as temp:
         extracted = Path(temp) / "deb"
         subprocess.run([dpkg_deb, "-x", str(package), str(extracted)], check=True)
-        for rel in ("usr/share/applications/horust.desktop", "usr/share/icons/hicolor/256x256/apps/horust.png"):
+        for rel in ("usr/share/applications/horust.desktop", "usr/share/icons/hicolor/1024x1024/apps/horust.png"):
             require((extracted / rel).is_file(), f"Missing {rel} in .deb")
         for name in ("horust", "horust-mcp"):
             binary = extracted / "usr/bin" / name
@@ -177,6 +213,7 @@ def check_appimage(package, host):
             require(binary.is_file() and os.access(binary, os.X_OK), f"Missing executable {name} in AppImage")
             check_architecture("linux", binary.read_bytes(), "x64")
         check_mcp(appdir / "usr/bin/horust-mcp", Path(temp) / "library")
+        check_gui_flags(package.resolve(), Path(temp) / "gui")
     print(package.name, "OK (includes MCP smoke test)")
 
 
@@ -200,7 +237,7 @@ if __name__ == "__main__":
     if sys.argv[1:]:
         packages = [Path(p) for p in sys.argv[1:]]
     else:
-        sha_files = sorted(set(Path("dist").glob("Horust-*.sha256")) | set(Path("dist").glob("horust_*.sha256")))
+        sha_files = sorted(Path("dist").glob("*-*-*.sha256"))
         packages = [Path(str(p).removesuffix(".sha256")) for p in sha_files]
     require(packages, "No packaged binaries found")
     for item in packages:

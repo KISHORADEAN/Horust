@@ -1,38 +1,47 @@
 name: Desktop and MCP
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 
 jobs:
   build:
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-24.04, platform: linux }
-          - { os: windows-latest, platform: windows }
+          - { os: windows-2025, platform: windows }
           - { os: macos-15, platform: macos }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.13'
       - name: Verify tag matches Cargo.toml version
         if: startsWith(github.ref, 'refs/tags/v')
-        shell: python
-        run: |
-          import os, tomllib
-          from pathlib import Path
-
-          tag = os.environ["GITHUB_REF_NAME"]
-          expected = "v" + tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-          if tag != expected:
-              raise SystemExit(f"Tag {tag!r} does not match Cargo.toml version {expected!r}")
-          print(f"Verified tag {tag} matches Cargo.toml")
-      - uses: dtolnay/rust-toolchain@stable
+        run: python scripts/release.py version "$GITHUB_REF_NAME"
+        shell: bash
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: clippy, rustfmt
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils desktop-file-utils libgl1 libxkbcommon0 libx11-6 libwayland-client0 xdg-desktop-portal
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -41,95 +50,60 @@ jobs:
         run: |
           rustup target add x86_64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
-      - name: Package macOS (CI)
-        if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/v')
-        run: python scripts/package.py macos --intel target/x86_64-apple-darwin/release
-      - name: Package macOS (Release)
-        if: runner.os == 'macOS' && startsWith(github.ref, 'refs/tags/v')
+      - name: Package macOS
+        if: runner.os == 'macOS'
         run: python scripts/package.py macos --intel target/x86_64-apple-darwin/release --installer
       - name: Download pinned appimagetool
-        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        if: runner.os == 'Linux'
         run: |
           curl -fsSL -o "${RUNNER_TEMP}/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
           echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  ${RUNNER_TEMP}/appimagetool" | sha256sum -c -
           chmod +x "${RUNNER_TEMP}/appimagetool"
           echo "APPIMAGETOOL=${RUNNER_TEMP}/appimagetool" >> "$GITHUB_ENV"
           echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
-      - name: Package Linux or Windows (CI)
-        if: runner.os != 'macOS' && !startsWith(github.ref, 'refs/tags/v')
-        run: python scripts/package.py ${{ matrix.platform }}
-      - name: Package Linux (Release)
-        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
-        run: python scripts/package.py linux --installer
-      - name: Package Windows (Release)
-        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
-        run: python scripts/package.py windows --installer
-      - name: Test Windows installer and uninstaller data preservation
-        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
-        shell: python
-        run: |
-          import json, os, subprocess, tempfile, time
-          from pathlib import Path
-
-          localappdata = Path(os.environ["LOCALAPPDATA"])
-          data_dir = localappdata / "Horust"
-          data_dir.mkdir(parents=True, exist_ok=True)
-          keep_file = data_dir / "keep.txt"
-          keep_file.write_text("preserve user library data\n", encoding="utf-8")
-
-          setup_exes = sorted(Path("dist").glob("Horust-*-windows-x64-setup.exe"))
-          assert len(setup_exes) == 1, f"Expected 1 setup exe, found {setup_exes}"
-          subprocess.run(
-              [str(setup_exes[0]), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
-              check=True,
-          )
-
-          install_dir = localappdata / "Programs" / "Horust"
-          mcp_exe = install_dir / "horust-mcp.exe"
-          assert mcp_exe.is_file(), f"Missing installed MCP binary at {mcp_exe}"
-
-          init = {
-              "protocolVersion": "2025-11-25",
-              "clientInfo": {"name": "windows-installer-test", "version": "1"},
-              "capabilities": {},
-          }
-          messages = [
-              {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": init},
-              {"jsonrpc": "2.0", "method": "notifications/initialized"},
-              {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-              {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_library", "arguments": {}}},
-          ]
-          with tempfile.TemporaryDirectory() as tmp_home:
-              res = subprocess.run(
-                  [str(mcp_exe)],
-                  input="".join(json.dumps(m) + "\n" for m in messages),
-                  env={**os.environ, "HORUST_HOME": tmp_home},
-                  text=True,
-                  capture_output=True,
-                  timeout=15,
-                  check=True,
-              )
-          hello, catalog, library = map(json.loads, res.stdout.splitlines())
-          assert hello["result"]["serverInfo"]["name"] == "horust-mcp", hello
-          assert len(catalog["result"]["tools"]) == 8, catalog
-          assert library["result"]["structuredContent"]["series"] == [], library
-
-          uninstaller = install_dir / "unins000.exe"
-          assert uninstaller.is_file(), f"Missing uninstaller at {uninstaller}"
-          subprocess.run(
-              [str(uninstaller), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
-              check=True,
-          )
-          for _ in range(30):
-              if not uninstaller.exists():
-                  break
-              time.sleep(1)
-
-          assert keep_file.is_file(), f"Uninstaller removed {keep_file}"
-          assert keep_file.read_text(encoding="utf-8") == "preserve user library data\n"
-          keep_file.unlink()
+          curl -fsSL -o "$RUNNER_TEMP/runtime-x86_64" https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          echo "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  $RUNNER_TEMP/runtime-x86_64" | sha256sum -c -
+          echo "APPIMAGE_RUNTIME=$RUNNER_TEMP/runtime-x86_64" >> "$GITHUB_ENV"
+      - name: Build Linux and Windows installers
+        if: runner.os != 'macOS'
+        run: python scripts/package.py ${{ matrix.platform }} --installer
+      - name: Test installer, reinstall and uninstall
+        if: runner.os == 'Windows'
+        run: python scripts/windows_test.py
+      - name: Test signed APT, Debian upgrade, portable archive and AppImage
+        if: runner.os == 'Linux'
+        run: bash scripts/linux_test.sh
       - run: python scripts/check_package.py
-      - uses: actions/upload-artifact@v4
+      - name: Generate Windows metadata from the verified installer and ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = "v" + (python -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['version'])")
+          python scripts/release.py windows $tag --assets dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test a local Scoop bucket
+        if: runner.os == 'Windows'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ScoopInstaller/Scoop
+          ref: fdd8f6a77e42e9650a53b0a6f033b92f263e6dc5
+          path: scoop-cli
+          persist-credentials: false
+      - name: Test Scoop install, upgrade and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/scoop_test.ps1
+      - name: Validate WinGet on native Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $manifest = (Get-ChildItem metadata/winget/manifests/k/KISHORADEAN/Horust -Directory).FullName
+          winget validate --manifest $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check metadata generator against fixtures
+        if: runner.os == 'Linux'
+        run: python scripts/test_release.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Horust-${{ matrix.platform }}
           path: |
@@ -142,34 +116,175 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
 
-  release:
+  prepare:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: Horust-*
+          path: release-assets
+          merge-multiple: true
+      - name: Reject CRLF checksum sidecars
+        run: |
+          if grep -lU $'\r' release-assets/*.sha256 release-assets/SHA256SUMS.txt; then
+            echo "::error::CRLF checksum sidecars found; packaging must write LF."
+            exit 1
+          fi
+      - name: Verify the matrix and generate package metadata
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')"
+          fi
+          chmod +x release-assets/horust-linux-x64.AppImage
+          python3 scripts/release.py check "$tag"
+          python3 scripts/release.py generate "$tag"
+          python3 scripts/release.py validate "$tag"
+          ruby -c metadata/tap/Casks/horust.rb
+          ruby -ryaml -e 'ARGV.each { |f| YAML.safe_load_file(f) }' metadata/winget/manifests/k/KISHORADEAN/Horust/*/*.yaml
+          printf '{"commit":"%s","tag":"%s"}\n' "$(git rev-parse HEAD)" "$tag" > build-info.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-release
+          path: |
+            release-assets/
+            metadata/
+            build-info.json
+          if-no-files-found: error
+
+  winget:
+    needs: prepare
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-release
+      - name: Validate WinGet manifest
+        shell: pwsh
+        run: |
+          $manifest = "metadata/winget/manifests/k/KISHORADEAN/Horust/$($env:GITHUB_REF_NAME.Substring(1))"
+          winget validate --manifest $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  release:
+    needs: [prepare, winget]
+    if: startsWith(github.ref, 'refs/tags/v') && vars.HORUST_PUBLISH == 'true' && github.repository == 'KISHORADEAN/Horust'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 30
+    concurrency:
+      group: horust-publish
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          path: release-assets
-          merge-multiple: true
-      - name: Generate SHA256SUMS.txt
-        working-directory: release-assets
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-release
+      - name: Verify the tagged commit is an ancestor of main
         run: |
-          shopt -s nullglob
-          files=( *.zip *.tar.gz *.dmg *-setup.exe *.deb *.AppImage )
-          sha256sum "${files[@]}" > SHA256SUMS.txt
-      - name: Create draft GitHub Release
-        uses: softprops/action-gh-release@v2
+          git fetch --unshallow origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+      - name: Verify verified-release provenance
+        run: |
+          commit="$(git rev-parse HEAD)" python3 -c 'import os,sys; sys.path.insert(0,"scripts"); import release; release.check_build_info("build-info.json", os.environ["commit"], os.environ["GITHUB_REF_NAME"])'
+      - name: Prepare draft (reuse or create)
+        run: python3 scripts/release_flow.py prepare "$GITHUB_REF_NAME"
+      - name: Publish and verify public bytes
+        run: python3 scripts/release_flow.py publish "$GITHUB_REF_NAME"
+      - name: Clean up draft created by this run
+        if: failure()
+        run: python3 scripts/release_flow.py cleanup "$GITHUB_REF_NAME"
+
+  packages:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: horust-publish
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [tap, scoop, apt]
+    environment: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          draft: true
-          generate_release_notes: true
-          files: |
-            release-assets/*.zip
-            release-assets/*.tar.gz
-            release-assets/*.dmg
-            release-assets/*-setup.exe
-            release-assets/*.deb
-            release-assets/*.AppImage
-            release-assets/*.sha256
-            release-assets/SHA256SUMS.txt
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-release
+      - name: Recheck release metadata
+        run: python3 scripts/release.py validate "$GITHUB_REF_NAME"
+      - name: Sign APT metadata
+        if: matrix.target == 'apt'
+        env:
+          APT_KEY: ${{ secrets.HORUST_APT_SIGNING_KEY }}
+          APT_FINGERPRINT: ${{ vars.HORUST_APT_FINGERPRINT }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
+          printf '%s' "$APT_KEY" | gpg --batch --import
+          unset APT_KEY
+          seed="$RUNNER_TEMP/apt-seed"
+          rm -rf "$seed"
+          if git clone --depth 1 --branch gh-pages https://github.com/KISHORADEAN/horust-apt.git "$seed" && [ -d "$seed/pool" ]; then
+            # Rebuild the index from the full pool so old versions remain
+            # installable; the new package is added without dropping the rest.
+            python3 scripts/apt_repo.py "$GITHUB_REF_NAME" release-assets/horust-linux-x64.deb metadata/apt --fingerprint "$APT_FINGERPRINT" --seed "$seed"
+          else
+            python3 scripts/apt_repo.py "$GITHUB_REF_NAME" release-assets/horust-linux-x64.deb metadata/apt --fingerprint "$APT_FINGERPRINT"
+          fi
+      - name: Publish verified metadata with a repository-specific token
+        env:
+          GH_TOKEN: ${{ secrets.HORUST_REPOSITORY_TOKEN }}
+          TARGET: ${{ matrix.target }}
+        run: python3 scripts/publish.py "$TARGET" "$GITHUB_REF_NAME"
+
+  verify:
+    needs: [release, packages]
+    if: always() && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-release
+      - name: Verify all package repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APT_FINGERPRINT: ${{ vars.HORUST_APT_FINGERPRINT }}
+        run: python3 scripts/publish.py verify "$GITHUB_REF_NAME" --metadata metadata --assets release-assets
+
+  status:
+    if: always()
+    needs: [build, prepare, winget, release, packages, verify]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report publisher results
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 -c 'import json,os; print(*(k + " " + v["result"] for k,v in json.loads(os.environ["RESULTS"]).items()),sep="\n")' >> "$GITHUB_STEP_SUMMARY"

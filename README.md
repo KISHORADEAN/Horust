@@ -44,28 +44,54 @@ Horust is a community edition for reading comics on Windows, Linux, and macOS. T
 
 ## Installation
 
-Download an installer or portable archive from [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases), or install via Homebrew on macOS. Every distribution bundles both `horust` (desktop app) and `horust-mcp` (local MCP server) side by side.
+Check [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases) for published builds. The first public release and package manifests are pending. Each full package includes the reader and `horust-mcp`. Keep your library and settings in the user data directory when replacing or removing the application.
 
-**Windows**
-- **Installer**: `Horust-<version>-windows-x64-setup.exe` — per-user install to `%LOCALAPPDATA%\Programs\Horust` with a Start Menu shortcut and optional user `PATH` entry for `horust-mcp.exe`. Uninstalling leaves your library data in `%LOCALAPPDATA%\Horust` untouched.
-- **Portable**: `Horust-<version>-windows-x64.zip`.
-- The Windows installer and binaries are currently unsigned, so Windows SmartScreen may display an "Unknown publisher" warning on first run; click **More info → Run anyway** if you trust the release.
-- **WinGet** support is planned after the first stable release.
+### macOS
 
-**macOS**
-- **Homebrew**:
-  ```sh
-  brew tap KISHORADEAN/tap
-  brew install --cask horust
-  ```
-- **DMG / Portable**: `Horust-<version>-macos-universal.dmg` (drag `Horust.app` to Applications) or `Horust-<version>-macos-universal.zip`.
-- The macOS app is universal and ad-hoc signed, without Apple notarization yet. If Gatekeeper blocks it on first launch, open **System Settings → Privacy & Security**, scroll to the Security section, and click **Open Anyway** next to Horust.
-- `horust-mcp` is bundled inside `Horust.app/Contents/MacOS/horust-mcp` (and linked onto `PATH` automatically when installed with Homebrew).
+Open `Horust-macos-universal.dmg` and drag **Horust.app** to Applications. For a portable copy, extract `Horust-macos-universal.zip`. Builds include both Apple Silicon and Intel slices; Intel runtime execution is not verified here. Replace the app to update it. Remove the app bundle to uninstall. The data directory is `~/Library/Application Support/Horust`.
 
-**Linux**
-- **Debian/Ubuntu**: `horust_<version>_amd64.deb` (`sudo apt install ./horust_<version>_amd64.deb`), installing `/usr/bin/horust` and `/usr/bin/horust-mcp`.
-- **AppImage**: `Horust-<version>-linux-x86_64.AppImage` (`chmod +x` and run). Because an AppImage mounts to an ephemeral temporary directory on each launch, configure MCP clients using `/usr/bin/horust-mcp` (from `.deb`), the portable `.tar.gz`, or an extracted AppImage (`--appimage-extract`) so the `command` path stays stable.
-- **Portable**: `Horust-<version>-linux-x64.tar.gz`.
+The build is ad hoc signed. Apple notarization is pending, so Gatekeeper may block it. Verify the file against its release checksum with `shasum -a 256 -c Horust-macos-universal.dmg.sha256`.
+
+**Homebrew** commands for use after the [tap](https://github.com/KISHORADEAN/homebrew-tap) publishes a verified Cask.
+
+Homebrew 6 and later require explicit trust for third-party Casks. Review the published Cask before trusting it. The command below trusts only Horust. For earlier Homebrew versions, skip the trust command.
+
+```sh
+brew tap KISHORADEAN/tap
+brew trust --cask KISHORADEAN/tap/horust
+brew install --cask horust
+brew upgrade --cask horust
+brew uninstall --cask horust
+```
+
+### Windows x64
+
+Run `Horust-windows-x64-setup.exe` for the per-user installer. Choose the optional desktop shortcut and PATH integration. Run a newer installer to update. Use **Settings → Apps → Installed apps** to uninstall. The library lives in `%LOCALAPPDATA%\Horust`. Windows SmartScreen may warn about the unsigned installer.
+
+Extract `Horust-windows-x64-portable.zip` to a folder and launch `horust.exe`. Keep `horust-mcp.exe` beside it. Compare `Get-FileHash -Algorithm SHA256 .\Horust-windows-x64-setup.exe` against its checksum file.
+
+**Scoop** commands for use after the [bucket](https://github.com/KISHORADEAN/scoop-bucket) publishes a verified manifest.
+
+```powershell
+scoop bucket add horust https://github.com/KISHORADEAN/scoop-bucket
+scoop install horust
+scoop update horust
+scoop uninstall horust
+```
+
+**WinGet** requires acceptance of the manifest in Microsoft's index. See the [submission procedure](docs/DISTRIBUTION.md#winget-submission).
+
+### Linux x64
+
+The initial native target is Ubuntu 24.04. Check the checksum using `sha256sum -c horust-linux-x64.deb.sha256`. Install or upgrade with `sudo apt install ./horust-linux-x64.deb` and remove with `sudo apt remove horust`. The package installs both programs in `/usr/bin`.
+
+For an AppImage, run `chmod +x horust-linux-x64.AppImage` and then `./horust-linux-x64.AppImage`. For a portable folder, extract `horust-linux-x64.tar.gz` and run `./horust` from the extracted directory. Use the portable server or Debian package for a permanent MCP path. Remove the downloaded file or extracted folder to uninstall. The default library is under `$XDG_DATA_HOME/Horust` or `~/.local/share/Horust`.
+
+The signed APT repository is not published yet; when available, it requires a published key and verified fingerprint. See [APT setup and validation](docs/DISTRIBUTION.md#apt-client-verification).
+
+### Standalone command line
+
+Use `horust --help` and `horust --version` for desktop launch options and version. The standalone `horust-mcp` server runs over stdio without a GUI. Extract the corresponding `horust-mcp-macos-arm64.zip`, `horust-mcp-macos-x86_64.zip`, `horust-mcp-windows-x64.zip`, or `horust-mcp-linux-x64.tar.gz` and add the extracted directory to PATH. Run `horust-mcp --help` or `horust-mcp --version` to verify it. See the [MCP guide](docs/MCP.md) for configuration.
 
 ## Getting started
 
@@ -188,7 +214,7 @@ cargo build --locked --release --target x86_64-apple-darwin
 python3 scripts/package.py macos --intel target/x86_64-apple-darwin/release
 ```
 
-The GitHub Actions workflow tests and packages both executables on each OS. Build output goes into `dist/` along with SHA-256 checksums. The project license is in LICENSE and attribution in NOTICE.
+The GitHub Actions workflow tests and packages both executables on each OS. See the [distribution guide](docs/DISTRIBUTION.md) for release automation and signing. Build output goes into `dist/` along with SHA-256 checksums. The project license is in LICENSE and attribution in NOTICE.
 
 ### Cross-build from macOS
 
