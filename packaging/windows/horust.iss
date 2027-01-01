@@ -79,7 +79,9 @@ var
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    if (AddedPath <> '') and (CompareText(AddedPath, ExpandConstant('{app}')) <> 0) then
+    if not RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Horust\Installer', 'AddedPath', AddedPath) then
+      exit;
+    if CompareText(AddedPath, ExpandConstant('{app}')) <> 0 then
       exit;
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Horust\Installer', 'AddedPath');
     RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, 'Software\Horust\Installer');
