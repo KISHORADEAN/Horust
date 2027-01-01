@@ -10,7 +10,7 @@
 | Build | Archive | Size (bytes) | SHA-256 | Contents | Architecture check | Execution evidence | Status |
 |---|---|---|---:|---|---|---|---|
 | macOS arm64 | `horust-mcp-macos-arm64.zip` | 1,520,569 | `fe8ebf43ee9073e451340d98925e27e08ba04bfc779f653c0fff6b9c03082cd7` | `horust-mcp` (3,162,976), `LICENSE`, `MCP.md`, `NOTICE` | Mach-O arm64 | Native run on this Apple Silicon host: `--version`, `--help`, JSON-RPC initialize/`tools/list`/`tools/call list_library`; CI `check_package.py` smoke | PASS (native + CI) |
-| macOS x86_64 | `horust-mcp-macos-x86_64.zip` | 1,657,673 | `4bfb7dd32a5819e831cd479baeeeef488344f26c0aa740dd728b384470595b2b` | `horust-mcp` (3,369,696), `LICENSE`, `MCP.md`, `NOTICE` | Mach-O x86_64 | Static archive/architecture/contents only; not executed (`arch -x86_64 /bin/true` failed; Rosetta not installed, no Intel Mac/VM) | ARCHIVE PASS; EXECUTION NOT TESTED |
+| macOS x86_64 | `horust-mcp-macos-x86_64.zip` | 1,657,673 | `4bfb7dd32a5819e831cd479baeeeef488344f26c0aa740dd728b384470595b2b` | `horust-mcp` (3,369,696), `LICENSE`, `MCP.md`, `NOTICE` | Mach-O x86_64 | Static archive/architecture/contents only; not executed (`arch -x86_64 /usr/bin/true` failed; Rosetta not installed, no Intel Mac/VM) | ARCHIVE PASS; EXECUTION NOT TESTED |
 | Windows x64 | `horust-mcp-windows-x64.zip` | 1,721,686 | `e275de98bb47b81756e1b505f63f3e1e54523b40e6b366742a6acc4ccf5e2166` | `horust-mcp.exe` (3,511,808), `LICENSE`, `MCP.md`, `NOTICE` | PE32+ x86-64 | CI Windows `check_package.py` MCP smoke; Windows installer/Scoop tests use the desktop/MCP binaries | PASS (CI) |
 | Linux x64 | `horust-mcp-linux-x64.tar.gz` | 1,897,995 | `e0bb344149e82d6e208568c742264c9888b3ec602b3a08ed9add50a34c0e45b1` | `horust-mcp` (3,934,976, mode `0755`), `LICENSE`, `MCP.md`, `NOTICE` | ELF 64-bit x86-64 | CI Linux `check_package.py` MCP smoke; extracted binary executable | PASS (CI) |
 
@@ -47,9 +47,10 @@ From the release directory:
 
 ```sh
 sha256sum -c SHA256SUMS.txt
-unzip -q horust-mcp-macos-arm64.zip -d /tmp/mcp-arm64
-HORUST_HOME=$(mktemp -d) /tmp/mcp-arm64/horust-mcp-macos-arm64/horust-mcp --version
-HORUST_HOME=$(mktemp -d) /tmp/mcp-arm64/horust-mcp-macos-arm64/horust-mcp --help
+MCP_DIR="$(mktemp -d)"
+unzip -q horust-mcp-macos-arm64.zip -d "$MCP_DIR"
+HORUST_HOME="$(mktemp -d)" "$MCP_DIR/horust-mcp-macos-arm64/horust-mcp" --version
+HORUST_HOME="$(mktemp -d)" "$MCP_DIR/horust-mcp-macos-arm64/horust-mcp" --help
 ```
 
 For the JSON-RPC smoke, pipe `initialize`, `notifications/initialized`, `tools/list`, and a `tools/call list_library` request to the binary with an isolated `HORUST_HOME`. The CI equivalent is `python3 scripts/check_package.py` on the native platform.

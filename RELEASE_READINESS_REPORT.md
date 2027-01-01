@@ -3,10 +3,10 @@
 **Audit date:** 2027-01-01 (WIB)
 **Audited source:** `0f583d054737c7cb3d9e405fbf2737b1bd22fbcb` (`feat/complete-distribution`)
 **Branch head before hardening:** `10ef155e4e395222149ab991cb89749a22f96da5` (docs commits `68b3884`, `10ef155`)
-**Hardening commit:** the commit that adds this report and the pipeline changes; final SHA is `git log -1` on `feat/complete-distribution` (recorded in the handoff).
+**Hardening commit:** `4a92930` (pipeline changes/report); the report/docs cleanup commit is the final branch head and its SHA is recorded in the handoff.
 **Repository:** `https://github.com/KISHORADEAN/Horust`
 **Target release:** `v0.3.1`
-**CI evidence:** run `52973551384` on the audited source (build/prepare success; release/packages/status skipped). The hardening commit triggers a new build/prepare run; its result is the final CI evidence.
+**CI evidence:** run `52973551384` on the audited source (build/prepare success; release/packages/status skipped) and new run `53081962684` on hardening commit `4a92930` (build/prepare success; release/packages/verify skipped; status success). The new run is the final build/prepare evidence.
 **Audit scope:** independent repository/artifact/CI/publishing audit and pipeline hardening; no rebuild of the packaging system; no publication, tag creation/push, merge, production-publishing activation, or production package-metadata push.
 
 ---
@@ -50,11 +50,11 @@ Still unresolved or owner-required:
 | Worktree | the distribution worktree on `feat/complete-distribution` |
 | Audited source | `0f583d054737c7cb3d9e405fbf2737b1bd22fbcb` |
 | Branch head before hardening | `10ef155e4e395222149ab991cb89749a22f96da5` (2 docs commits on top of the audited source) |
-| Hardening commit | this report/pipeline commit; final SHA in `git log -1` |
+| Hardening commit | `4a92930` (pipeline changes/report); the report/docs cleanup commit is the final branch head (SHA in the handoff) |
 | Upstream | `origin/feat/complete-distribution` was at `0f583d0` before the docs commits; the docs/hardening commits were not pushed at audit time and are pushed only after the final safety checks |
 | `main` | `8bdc8a95152e09435ecd78f93128f12b2726684e` (merge of PR #4); untouched |
 | Branch relationship | the branch contains `main` plus distribution work; no conflicting/divergent `main` changes; the audit did not merge or modify `main` |
-| Recent commits | audited source `0f583d0` (7 commits ahead of `main`): scoped Homebrew Cask trust; merge current main; Scoop metadata/GUI executable; full matrix/publisher docs; isolated Scoop core; release/signing docs + Windows managers on native runners; verified packages/metadata gate. Docs commits `68b3884`/`10ef155` added the reports/doc corrections. Hardening commits add `release_flow.py`, the workflow/pipeline changes, and this report. |
+| Recent commits | audited source `0f583d0` (7 commits ahead of `main`): scoped Homebrew Cask trust; merge current main; Scoop metadata/GUI executable; full matrix/publisher docs; isolated Scoop core; release/signing docs + Windows managers on native runners; verified packages/metadata gate. Docs commits `68b3884`/`10ef155` added the reports/doc corrections. Hardening commit `4a92930` adds `release_flow.py`, the workflow/pipeline changes, and this report; the report/docs cleanup commit is the final branch head. |
 | Diff `main..HEAD` | at `0f583d0`: 21 files, +1099/−199, distribution-related only. The docs commits add the reports/doc corrections. The hardening commit adds the pipeline scripts/tests/workflow changes and this report. |
 | Build outputs | `dist/`, `metadata/`, `release-assets/`, `target/` are gitignored |
 | Authoritative release set | `release-assets/` (23 files: 11 assets + 11 sidecars + `SHA256SUMS.txt`) |
@@ -97,9 +97,9 @@ Documentation-only corrections, no packaging logic changes:
 
 ## 3. Artifact verification
 
-Reference: `release-assets/` in the worktree and the CI `verified-release` artifact downloaded from run `52973551384`. The two sets were identical (23 files each) before the sidecar fix. `sha256sum -c SHA256SUMS.txt` reports all 11 assets OK; every artifact reports version `0.3.1`; no duplicate filenames or missing checksums.
+Reference: `release-assets/` in the worktree and the CI `verified-release` artifacts from runs `52973551384` (audited) and `53081962684` (hardened). The two sets were identical (23 files each) before the sidecar fix; the hardened run regenerated the LF sidecars. `sha256sum -c SHA256SUMS.txt` reports all 11 assets OK; every artifact reports version `0.3.1`; no duplicate filenames or missing checksums.
 
-**Sidecar CRLF finding (fixed):** the pre-fix CI artifact had 3 Windows `.sha256` sidecars with CRLF line endings; `sha256sum -c` per sidecar passed 8/11. `scripts/package.py` now writes sidecars with `newline="\n"`, and the `prepare` job rejects any CRLF sidecar. The three local sidecars were normalized and all 11 sidecar checks pass locally; the pre-fix CI artifact still shows 8/11 until a rebuild. The 11 artifact hashes and `SHA256SUMS.txt` are unchanged; the source fix plus rebuild is what replaces the sidecars. The new build/prepare run after the hardening commit is the evidence.
+**Sidecar CRLF finding (fixed):** the pre-fix CI artifact had 3 Windows `.sha256` sidecars with CRLF line endings; `sha256sum -c` per sidecar passed 8/11. `scripts/package.py` now writes sidecars with `newline="\n"`, and the `prepare` job rejects any CRLF sidecar. The three local sidecars were normalized and all 11 sidecar checks pass locally; the pre-fix CI artifact still shows 8/11 until a rebuild. The 11 artifact hashes and `SHA256SUMS.txt` are unchanged; the source fix plus rebuild is what replaces the sidecars. The new run `53081962684` on `4a92930` passed the CRLF guard and metadata/verify steps; it is the final build/prepare evidence.
 
 | # | Artifact | Size (bytes) | SHA-256 | Verification | Status |
 |---|---|---|---:|---|---|
@@ -143,7 +143,7 @@ Run `52973551384` on `feat/complete-distribution` @ `0f583d0`, created 2026-12-3
 | `packages` | skipped | needs `release`; not activated |
 | `status` | skipped | tag-only in the audited run; reports publisher results on a tag |
 
-The hardening commit adds the CRLF guard, the `release_flow` steps, the `verify` job, job timeouts/concurrency, `persist-credentials: false`, and the APT seed; it triggers a new build/prepare run. The publish jobs remain skipped until a `v*` tag with `HORUST_PUBLISH=true` and environment approval.
+The hardening commit adds the CRLF guard, the `release_flow` steps, the `verify` job, job timeouts/concurrency, `persist-credentials: false`, and the APT seed. New CI run `53081962684` on `4a92930` passed build/prepare (builds, prepare, status); release/packages/verify were skipped (verify is tag-only). The publish jobs remain skipped until a `v*` tag with `HORUST_PUBLISH=true` and environment approval.
 
 ### 4.2 Test evidence
 
@@ -171,7 +171,7 @@ The hardening commit adds the CRLF guard, the `release_flow` steps, the `verify`
 |---|---|
 | 133 normal Rust tests | CI shows 133 on Linux/macOS and 132 on Windows (platform-gated); full local suite with Android is 135/135. |
 | 2 ignored Android integration tests executed with `--include-ignored` | Executed locally with the fixture: 135/135, both Android tests pass. The workflow still does not pass `--include-ignored`; the tests remain ignored for CI because the fixtures/toolchain are not available there. |
-| Distribution implementation passed cross-platform CI | Build/prepare passed on Linux/Windows/macOS arm64 in run 52973551384; the hardening commit triggers a new build/prepare run. Publish jobs did not run. |
+| Distribution implementation passed cross-platform CI | Build/prepare passed on Linux/Windows/macOS arm64 in run 52973551384 and new run 53081962684 on 4a92930; publish jobs did not run. |
 | All required jobs completed | Build/prepare completed; winget/release/packages/status are correctly skipped for a branch push or gated by `HORUST_PUBLISH`/tags; the new `verify` job is tag-only. |
 | Release-script tests | 20/20 pass locally with Python 3.11, including the new flow/ref/APT/stale/verify fixtures. |
 
@@ -293,7 +293,7 @@ Do not claim unsigned binaries are signed, ad-hoc macOS is notarized, Intel exec
 | `scripts/release.py` | Prune stale WinGet version directories on generate; validate rejects stale version directories | 2 stale tests; metadata regeneration identical |
 | `scripts/apt_repo.py` | `--seed` full-pool rebuild; refuse same-version different digest; old pool preserved; index regenerated from all debs | APT seed fixture asserts old+new in `Packages` and `InRelease` |
 | `scripts/package.py` | LF sidecars (`newline="\n"`) | Sidecars normalized locally; 11/11; workflow CRLF guard |
-| `.github/workflows/desktop.yml` | CRLF guard; `release_flow` prepare/publish/cleanup; post-publish re-download/validate; APT `--seed`/previous `gh-pages`; `verify` job; job timeouts/concurrency; `persist-credentials: false`; `status` always; GNUPGHOME assignment fix | `actionlint`; Python compile; 20/20 script tests; old CI build/prepare success; new build/prepare run pending |
+| `.github/workflows/desktop.yml` | CRLF guard; `release_flow` prepare/publish/cleanup; post-publish re-download/validate; APT `--seed`/previous `gh-pages`; `verify` job; job timeouts/concurrency; `persist-credentials: false`; `status` always; GNUPGHOME assignment fix | `actionlint`; Python compile; 20/20 script tests; build/prepare success in runs 52973551384 and 53081962684 (4a92930); publish/verify live NOT TESTED |
 | `scripts/test_release.py` | 20 tests covering the above | 20/20 pass with Python 3.11 |
 
 **Recovery strategy:** rerun the failed package target; the `verify` job re-checks all three; the APT seed preserves old packages; the release flow never deletes a published release and only cleans a draft it created. There is no automatic destructive rollback. A cancelled job before the cleanup step can leave a draft; manual cleanup is the documented fallback.
@@ -304,8 +304,8 @@ Do not claim unsigned binaries are signed, ad-hoc macOS is notarized, Intel exec
 
 The audit/hardening did not perform these actions. They are owner-approved release/publishing steps.
 
-1. **Merge the feature branch to `main` through the owner's normal review/merge process.** The branch is clean and ahead of `main` @ `8bdc8a9`; the release job requires the tagged commit to be an ancestor of `main`. The hardening commit is the final branch head (SHA in the handoff); the audit did not merge or modify `main`.
-2. **Run/inspect the new CI:** the hardening commit triggers build/prepare. Confirm the new run passes, the CRLF guard passes, the 11/11 sidecars are regenerated in the new `verified-release`, and the new workflow is valid. The publish jobs remain skipped until a tag.
+1. **Merge the feature branch to `main` through the owner's normal review/merge process.** The branch is clean and ahead of `main` @ `8bdc8a9`; the release job requires the tagged commit to be an ancestor of `main`. The hardening commit `4a92930` is the code/pipeline commit; the report/docs cleanup commit is the final branch head (SHA in the handoff); the audit did not merge or modify `main`.
+2. **CI:** New CI run `53081962684` on hardening commit `4a92930` passed build/prepare (builds, prepare, status); release/packages/verify were skipped (verify is tag-only). The publish jobs remain skipped until a tag; no further code CI is required. If the owner makes further changes, rerun CI and confirm the CRLF guard and 11/11 sidecars.
 3. **Provision environment credentials/variables:**
    - `HORUST_REPOSITORY_TOKEN` in `tap`, `scoop`, `apt` environments (separate fine-grained PATs; contents:write on each target repo, contents:read on Horust releases).
    - `HORUST_APT_SIGNING_KEY` in the `apt` environment (unattended signing subkey; primary key offline).
@@ -335,12 +335,12 @@ The audit/hardening did not perform these actions. They are owner-approved relea
 | Gate | Requirement | Status | Evidence / note |
 |---|---|---|---|
 | Source | Approved code and clean branch | **READY FOR HUMAN-REVIEWED PR** | Clean branch; audited source `0f583d0`; docs/hardening commits; 21-file source diff + hardening; owner must merge/review; `main` untouched |
-| CI | Required checks pass | **PASS (partial)** | Build/prepare success in run 52973551384; new build/prepare run pending after the hardening commit; 135/135 full Rust suite incl. Android; 20/20 script tests; 11/11 assets/sidecars locally; fmt/clippy in CI; publish/verify live NOT TESTED |
+| CI | Required checks pass | **PASS (build/prepare); live publish NOT TESTED** | Build/prepare success in run 52973551384 and new run 53081962684 on 4a92930; 135/135 full Rust suite incl. Android; 20/20 script tests; 11/11 assets/sidecars locally; fmt/clippy in CI; publish/verify live NOT TESTED |
 | macOS | DMG and ZIP validated | **PASS** | Mount/extract, universal slices, bundle/metadata, signatures, CI smoke; per-slice minos 11.0/10.12; notarization NOT DONE; Intel execution NOT TESTED |
 | Windows | EXE and ZIP validated | **PASS** | Installer/reinstall/uninstall, Scoop, WinGet validate, portable/MCP smoke; app EXEs no VERSION resource; synthetic 0.0.0 upgrade; unsigned/SmartScreen documented |
 | Linux | DEB, AppImage and TAR.GZ validated | **PASS** | Signed APT local lifecycle/upgrade/downgrade/remove/data, AppImage/tar/MCP smoke; APT seed fixture; public APT repo empty |
 | MCP CLI | All expected builds validated | **PASS (archives/checksums); partial execution** | 4/4 contents/architectures/checksums; arm64 native, Windows/Linux CI, macOS x86_64 static only |
-| Checksums | All checksums match | **PASS (local); pre-fix artifact had CRLF sidecars** | 11/11 assets via `SHA256SUMS.txt`; 11/11 sidecars after local normalization; old CI artifact 8/11 until rebuild; new build/prepare run pending |
+| Checksums | All checksums match | **PASS (local and hardened CI); pre-fix artifact had CRLF sidecars** | 11/11 assets via `SHA256SUMS.txt`; 11/11 sidecars after local normalization and hardened build/prepare run 53081962684; old pre-fix artifact 8/11 until rebuild; publish/verify live NOT TESTED |
 | Homebrew | Production publishing path ready | **BLOCKED** | Public tap placeholder; no Cask committed; no token; path/job ready; owner must publish/verify |
 | Scoop | Production publishing path ready | **BLOCKED** | Public bucket placeholder; no manifest committed; no token; path/job ready; owner must publish/verify |
 | APT | Production signing and publishing ready | **BLOCKED** | Public repo/Pages placeholder; no key/fingerprint/metadata; APT seed fixture passes; CI local signature test passes; owner must provision/sign/publish/verify |
@@ -354,8 +354,8 @@ The audit/hardening did not perform these actions. They are owner-approved relea
 
 **Final recommendation: READY FOR A HUMAN-REVIEWED PR; NOT READY FOR PUBLICATION.** The distribution implementation and hardening are sound: 20/20 release-script tests, 135/135 full Rust tests including Android, 11/11 assets/sidecars locally, identical regenerated metadata, passing `actionlint`, and a clean branch. The core GitHub artifacts are ready for owner approval. Complete public distribution is blocked on the public repository/credential/signing/publish-path items above, plus the live `verify`/publish run after the owner provisions credentials and merges/tags.
 
-- Audited source: `0f583d054737c7cb3d9e405fbf2737b1bd22fbcb`; 11/11 checksums; CI build/prepare success in run `52973551384`; generated metadata identical to `verified-release`.
-- Hardening: the commit that adds this report and the pipeline changes; final SHA in `git log -1` on `feat/complete-distribution` (recorded in the handoff).
+- Audited source: `0f583d054737c7cb3d9e405fbf2737b1bd22fbcb`; 11/11 checksums; CI build/prepare success in runs `52973551384` and new `53081962684` on hardening commit `4a92930`; generated metadata identical to `verified-release`.
+- Hardening: commit `4a92930` adds the pipeline changes and this report; the report/docs cleanup commit is the final branch head (SHA recorded in the handoff). New CI run `53081962684` passed build/prepare; publish/verify live NOT TESTED.
 - Complete distribution: blocked on the public repository/credential/signing/publish-path/live-verify items above.
 
 **Reports:**
