@@ -369,7 +369,47 @@ Both are in the distribution worktree on `feat/complete-distribution`, added in 
 
 ---
 
-## 12. Final pre-merge audit and updates (head 6b21dd3)
+## 12. Final completion pass (v0.3.1 documentation and APT hardening)
+
+This section supersedes the pre-merge status in sections 1–11. The distribution implementation was merged through PR #5 at merge commit `b6325ee` (`ce8257f` feature head). The completion pass adds the v0.3.1 README/docs/release notes, GitHub templates/SECURITY, APT signature/fingerprint/missing/extra/modified/secret/full-tree regression tests, and clearer signature-error handling. The final main SHA is the commit containing this section; the commit log/PR records it.
+
+### Classification
+
+| Item | Status | Evidence / note |
+| --- | --- | --- |
+| Main/merged state | COMPLETE | `main` @ `b6325ee` includes PR #5 (feature head `ce8257f`); local main fast-forwarded; no force-push/history rewrite. New docs/APT commits follow and are pushed normally. |
+| README | COMPLETE | 18 required sections (branding/logo, intro, features, platforms, screenshots/preview, installation, quick start, local library, OPDS, Suwayomi, MCP, MCP automation, build, development setup, troubleshooting, contributing, license, acknowledgements); CI/latest-release/license/platform badges; explicit no-screenshot note; no invented features/downloads/compatibility claims. |
+| Documentation | COMPLETE | `docs/INSTALLATION.md`, `BUILDING.md`, `CONFIGURATION.md`, `TROUBLESHOOTING.md`, `CONTRIBUTING.md`, `RELEASE.md` plus existing `DISTRIBUTION.md`, `MCP.md`, `KINDLE.md`, `VERIFICATION.md`; real commands/status labels. |
+| Release notes | PREPARED | `RELEASE_NOTES_v0.3.1.md` built from merged history/areas, asset names, installation/upgrade, limitations, verification evidence, owner actions; explicitly not published, no fabricated checksums/URLs. |
+| Distribution artifacts | TESTED | 11/11 assets, 11 sidecars, `SHA256SUMS.txt`, `build-info.json` from the CI `verified-release` artifact; `release.py check/validate` and `check_package.py` pass; exact set/no extras. |
+| Python tests | TESTED | 39/39 pass, including APT symlink/missing/extra/modified, invalid signature, wrong fingerprint, missing manifest/release metadata, secret files, full-tree mismatch, build-info mismatch, and publish allowlists. |
+| Rust tests | TESTED | All test binaries pass; 133/133 normal (132 Windows), 135/135 with Android fixtures; fixture-gated ignored tests documented. |
+| Formatting/lint/compile | TESTED | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, py_compile, actionlint clean. |
+| CI | TESTED/PASS | Build/prepare/status green on `ce8257f` (run `53123685499`; prior `53122611374`, `53115597805` green); tag-gated release/packages/verify/winget skipped (not a tag/`HORUST_PUBLISH`). The final docs/APT commit will trigger a new CI run. |
+| APT security | PREPARED/TESTED (fixtures) | Signed manifest/signature/fingerprint, symlink/non-regular rejection, allowlist, full tree equality, DEB blob equality, InRelease/Release.gpg/Release verification, missing/extra/modified/secret cases. Live publish/verify NOT RUN; first publish needs a bootstrapped signed manifest and key/fingerprint/token. |
+| Homebrew | PREPARED/BLOCKED | Tap is README-only; Cask generation/validation ready; no publication/token/verified Cask. |
+| Scoop | PREPARED/BLOCKED | Bucket is README-only; manifest generation/validation ready; no publication/token/verified manifest. |
+| APT | PREPARED/BLOCKED | Signed manifest/signature code and regression tests; live repo is README-only; no key/fingerprint/token/publication/live verify. Bootstrap required before first publish. |
+| WinGet | PREPARED/TESTED validation | Three manifests per version validate in Windows CI; not submitted/accepted. |
+| Signing | DOCUMENTED/NOT DONE | macOS ad hoc, Windows unsigned; no production signing/notarization/Authenticode; no claims. |
+| Notarization | BLOCKED/NOT DONE | Developer ID/notarization/stapling preparation documented; not performed. |
+| Intel runtime | NOT TESTED/BLOCKED | Universal x86_64 slice included; runtime verification not performed. |
+| Workflow hardening | TESTED/PASS | Release gate: tag + `HORUST_PUBLISH=true` + repo; main merge does not publish; build-info commit/tag; exact assets; allowlists/full tree; APT signatures/fingerprint; least privilege/timeouts/concurrency; retry/fast-forward/verify. Live publish NOT TESTED. |
+| GitHub repository quality | COMPLETE (files) | Issue forms, PR template, SECURITY.md added; description/topics/settings may still need owner update (not claimed). |
+| Release readiness | PREPARED / READY WITH DOCUMENTED LIMITATIONS | Safe code/docs/artifact/test preparation is complete; public release publication is blocked on owner approval/credentials/signing/live verification. |
+| Remaining blockers | BLOCKED | APT bootstrap/fingerprint/token; `HORUST_PUBLISH`/tag/release; signing/notarization/Authenticode; WinGet submission; Intel runtime; live verify; screenshots/metadata; final CI; no force-push. |
+
+### Exact owner actions before public release
+
+1. Bootstrap the APT signed pool manifest; provision `HORUST_APT_SIGNING_KEY`, `HORUST_APT_FINGERPRINT`, and a dedicated repository token; run live APT publish/verify.
+2. Set `HORUST_PUBLISH=true`, create/push `v0.3.1` on the approved main commit, approve the `release`/`tap`/`scoop`/`apt` environments, and publish in the documented order; verify release/assets/repositories.
+3. Complete macOS notarization/stapling, Windows Authenticode/timestamp, Intel runtime testing, and WinGet submission/index acceptance if required for the announcement.
+4. Add screenshots, update repository description/topics/live URLs, and review the draft release notes; record final results in this report.
+5. Do not perform prohibited publication/signing/credential steps without explicit approval. No tag/release/`HORUST_PUBLISH`/public metadata/production signing has been performed.
+
+**Final verdict: READY WITH DOCUMENTED LIMITATIONS.** Code, documentation, artifact/test preparation, and hardening are complete; public release approval/publication remains an owner gate with the blockers above.
+
+## 13. Final pre-merge audit and updates (head 6b21dd3)
 
 This section supersedes the 20/20 and pre-audit SHA references above. The security/fix commit is `6b21dd394a310e8ae0c11eb30a245c8572729ed9` on `feat/complete-distribution`; a documentation-only commit follows. CI run `53122611374` is green on `6b21dd3` (build macos/linux/windows, prepare, status; release/packages/verify skipped, tag-gated). `python3.11 scripts/test_release.py` is **33/33**; actionlint, py_compile, cargo fmt/clippy are clean; `cargo test --locked` is 133/133 normal (132 Windows) with one parallel-suite flake in `approval_required_mode_gates_every_writing_workflow_action_from_other_modes` that passed in isolation and on a full rerun (unrelated to the Python/workflow changes); 135/135 only with the Android fixtures.
 
