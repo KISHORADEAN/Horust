@@ -11,6 +11,10 @@
 
 ---
 
+> **Audited snapshot (2027-01-01):** `main` @ `24312f200de4d6151347f56ebba444f3f3a48a3c`; Python **39/39**; CI run `53134392313` green. Sections 1–13 include earlier historical audits/counts (20/20, 33/33); section 12 is the current completion pass. Use the current status/CI above.
+
+---
+
 ## 1. Executive summary
 
 The 0.3.1 core artifacts and CI pipeline are in good shape. The 11 expected release assets are internally consistent: every checksum matches, every build reports version 0.3.1, the generated metadata matches the CI `verified-release` artifact, and the native platform tests passed in CI for the Linux, Windows, and macOS arm64 paths. The release scripts, fixture tests, package validation, metadata regeneration, and the new hardening fixtures pass with Python 3.11+.
@@ -378,7 +382,7 @@ This section supersedes the pre-merge status in sections 1–11. The distributio
 | Item | Status | Evidence / note |
 | --- | --- | --- |
 | Main/merged state | COMPLETE | `main` @ `b6325ee` includes PR #5 (feature head `ce8257f`); local main fast-forwarded; no force-push/history rewrite. New docs/APT commits follow and are pushed normally. |
-| README | COMPLETE | 18 required sections (branding/logo, intro, features, platforms, screenshots/preview, installation, quick start, local library, OPDS, Suwayomi, MCP, MCP automation, build, development setup, troubleshooting, contributing, license, acknowledgements); CI/latest-release/license/platform badges; explicit no-screenshot note; no invented features/downloads/compatibility claims. |
+| README | COMPLETE (content); preview outstanding | 18 required sections (branding/logo, intro, features, platforms, screenshots/preview, installation, quick start, local library, OPDS, Suwayomi, MCP, MCP automation, build, development setup, troubleshooting, contributing, license, acknowledgements); CI/license/platform/status badges; explicit no-screenshot note; no real preview images exist and none were fabricated; no invented features/downloads/compatibility claims. |
 | Documentation | COMPLETE | `docs/INSTALLATION.md`, `BUILDING.md`, `CONFIGURATION.md`, `TROUBLESHOOTING.md`, `CONTRIBUTING.md`, `RELEASE.md` plus existing `DISTRIBUTION.md`, `MCP.md`, `KINDLE.md`, `VERIFICATION.md`; real commands/status labels. |
 | Release notes | PREPARED | `RELEASE_NOTES_v0.3.1.md` built from merged history/areas, asset names, installation/upgrade, limitations, verification evidence, owner actions; explicitly not published, no fabricated checksums/URLs. |
 | Distribution artifacts | TESTED | 11/11 assets, 11 sidecars, `SHA256SUMS.txt`, `build-info.json` from the CI `verified-release` artifact; `release.py check/validate` and `check_package.py` pass; exact set/no extras. |
@@ -411,7 +415,7 @@ This section supersedes the pre-merge status in sections 1–11. The distributio
 
 ## 13. Final pre-merge audit and updates (head 6b21dd3)
 
-This section supersedes the 20/20 and pre-audit SHA references above. The security/fix commit is `6b21dd394a310e8ae0c11eb30a245c8572729ed9` on `feat/complete-distribution`; a documentation-only commit follows. CI run `53122611374` is green on `6b21dd3` (build macos/linux/windows, prepare, status; release/packages/verify skipped, tag-gated). `python3.11 scripts/test_release.py` is **33/33**; actionlint, py_compile, cargo fmt/clippy are clean; `cargo test --locked` is 133/133 normal (132 Windows) with one parallel-suite flake in `approval_required_mode_gates_every_writing_workflow_action_from_other_modes` that passed in isolation and on a full rerun (unrelated to the Python/workflow changes); 135/135 only with the Android fixtures.
+This is a historical pre-merge section; the current count is 39/39 in section 12. It retains the 20/20/33/33 counts from that point for audit traceability. The security/fix commit is `6b21dd394a310e8ae0c11eb30a245c8572729ed9` on `feat/complete-distribution`; a documentation-only commit follows. CI run `53122611374` is green on `6b21dd3` (build macos/linux/windows, prepare, status; release/packages/verify skipped, tag-gated). `python3.11 scripts/test_release.py` is **33/33** (historical; current 39/39); actionlint, py_compile, cargo fmt/clippy are clean; `cargo test --locked` is 133/133 normal (132 Windows) with one parallel-suite flake in `approval_required_mode_gates_every_writing_workflow_action_from_other_modes` that passed in isolation and on a full rerun (unrelated to the Python/workflow changes); 135/135 only with the Android fixtures.
 
 ### APT pool poisoning and signatures
 - `scripts/apt_repo.py` now writes `pool-manifest.sha256` and detached `pool-manifest.sha256.asc` covering every pool file (old + new), signs them with the same key as `InRelease`/`Release`, and verifies the manifest after signing.

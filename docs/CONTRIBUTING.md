@@ -27,7 +27,7 @@ cargo run --locked --release --bin horust-mcp
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-python3 scripts/test_release.py
+python3.11 scripts/test_release.py
 python3.11 -m py_compile scripts/*.py
 ```
 

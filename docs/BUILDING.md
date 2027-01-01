@@ -26,7 +26,7 @@ Both executables are in `target/release/`. Debug builds use the same commands wi
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-python3 scripts/test_release.py
+python3.11 scripts/test_release.py
 python3.11 -m py_compile scripts/*.py
 ```
 
@@ -47,7 +47,7 @@ Build on the target OS for native packages.
 
 ```sh
 # Linux
-python3 scripts/package.py linux
+python3.11 scripts/package.py linux
 
 # Windows
 python scripts/package.py windows
@@ -55,7 +55,7 @@ python scripts/package.py windows
 # macOS Apple Silicon, then add the Intel slice for a universal DMG/ZIP
 rustup target add x86_64-apple-darwin
 cargo build --locked --release --target x86_64-apple-darwin
-python3 scripts/package.py macos --intel target/x86_64-apple-darwin/release
+python3.11 scripts/package.py macos --intel target/x86_64-apple-darwin/release
 ```
 
 Outputs and sidecars go to `dist/`:
@@ -70,7 +70,7 @@ Each binary archive also has a `.sha256` sidecar. The release workflow uses the 
 Check packages:
 
 ```sh
-python3 scripts/check_package.py
+python3.11 scripts/check_package.py
 ```
 
 This checks archive layout, executable format/architecture, MCP smoke tests where the host OS matches, and checksums. macOS DMG/ZIP and MCP arm64 archives include an MCP smoke test; other formats use static checks.
@@ -82,7 +82,7 @@ Windows x64 and Linux x64 packages can be built on macOS with Zig 0.14.1:
 ```sh
 rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
 ZIG=/path/to/zig ./scripts/cross.sh
-python3 scripts/check_package.py
+python3.11 scripts/check_package.py
 ```
 
 The script uses Zig system libraries and an import archive from Cargo. Test the resulting packages on the target OS before distributing.

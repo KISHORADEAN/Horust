@@ -17,7 +17,7 @@ Status: **v0.3.1 is prepared, not published.** Creating/pushing the tag, creatin
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-python3 scripts/test_release.py
+python3.11 scripts/test_release.py
 python3.11 -m py_compile scripts/*.py
 /opt/homebrew/bin/actionlint .github/workflows/desktop.yml   # or your actionlint path
 ```
@@ -26,10 +26,10 @@ python3.11 -m py_compile scripts/*.py
 4. Download/verify the full `verified-release` artifact: 11 assets, 11 sidecars, `SHA256SUMS.txt`, and `build-info.json` (commit/tag). Confirm the exact set and reject extras/missing.
 
 ```sh
-python3 scripts/release.py check v0.3.1 --assets release-assets
-python3 scripts/release.py generate v0.3.1 --metadata metadata
-python3 scripts/release.py validate v0.3.1 --assets release-assets --metadata metadata
-python3 scripts/check_package.py
+python3.11 scripts/release.py check v0.3.1 --assets release-assets
+python3.11 scripts/release.py generate v0.3.1 --metadata metadata
+python3.11 scripts/release.py validate v0.3.1 --assets release-assets --metadata metadata
+python3.11 scripts/check_package.py
 ```
 
 5. Validate metadata: Homebrew Cask, Scoop manifest, WinGet manifests (3 YAML files per version), and the APT repository/index if applicable. Reject stale WinGet versions and unexpected metadata.

@@ -2,7 +2,7 @@
 
 Status: **v0.3.1 is prepared, not yet published.** The first public GitHub Release and package-manager publications require owner approval and credentials. The commands below are the intended installation paths; placeholders for unpublished repositories are labeled.
 
-Check the release page first: <https://github.com/KISHORADEAN/Horust/releases>. Every asset has a `.sha256` sidecar, and `SHA256SUMS.txt` lists the full set. Verify before installing.
+No public release exists yet. When published, check the release page first: <https://github.com/KISHORADEAN/Horust/releases>. Every asset has a `.sha256` sidecar, and `SHA256SUMS.txt` lists the full set. Verify before installing.
 
 ```sh
 sha256sum -c file.sha256          # Linux/macOS

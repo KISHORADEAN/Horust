@@ -7,7 +7,7 @@
   </p>
   <p align="center">
     <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/KISHORADEAN/Horust/desktop.yml?branch=main&event=push&label=CI&style=flat">
-    <img alt="Latest release" src="https://img.shields.io/github/v/release/KISHORADEAN/Horust?include_prereleases&sort=semver&style=flat">
+    <img alt="Release status" src="https://img.shields.io/badge/release-v0.3.1%20prepared%20(not%20published)-blue?style=flat">
     <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat">
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-light?style=flat">
     <img alt="Built with Rust" src="https://img.shields.io/badge/build-Rust-stable-orange?style=flat&logo=rust&logoColor=white">
@@ -71,7 +71,7 @@ No screenshots are committed in this repository yet. Add a screenshot or UI prev
 
 ## 5. Installation
 
-Check [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases) for published builds. The first public release and package manifests are pending. Each full package includes the reader and `horust-mcp`. Keep your library and settings in the user data directory when replacing or removing the application.
+No public release exists yet. When the owner publishes v0.3.1, check [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases) for the published build and package manifests. Each full package includes the reader and `horust-mcp`. Keep your library and settings in the user data directory when replacing or removing the application.
 
 ### macOS
 
@@ -253,12 +253,12 @@ cargo test --locked
 OPDS and Suwayomi tests open temporary servers on loopback. A guide to testing your own real APK is in `tests/android-fixture/README.md` in the source. Both executables are in `target/release`. To build packages on the target OS, use Python 3.11+ and one of the following commands.
 
 ```sh
-python3 scripts/package.py linux
+python3.11 scripts/package.py linux
 python scripts/package.py windows
 # macOS Apple Silicon, for the universal package
 rustup target add x86_64-apple-darwin
 cargo build --locked --release --target x86_64-apple-darwin
-python3 scripts/package.py macos --intel target/x86_64-apple-darwin/release
+python3.11 scripts/package.py macos --intel target/x86_64-apple-darwin/release
 ```
 
 The GitHub Actions workflow tests and packages both executables on each OS. See the [distribution guide](docs/DISTRIBUTION.md) for release automation and signing. Build output goes into `dist/` along with SHA-256 checksums. The project license is in LICENSE and attribution in NOTICE.
@@ -270,7 +270,7 @@ Windows x64 and Linux x64 packages can also be built on a Mac with Zig 0.14.1. I
 ```sh
 rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
 ZIG=/path/to/zig ./scripts/cross.sh
-python3 scripts/check_package.py
+python3.11 scripts/check_package.py
 ```
 
 Checks cover package checksums, executable format, architecture, and MCP tests if the package OS matches the host OS. To update the Mac icon in the source, run `cargo run --example icon` then `iconutil -c icns target/Horust.iconset -o assets/Horust.icns`.
@@ -280,7 +280,7 @@ Checks cover package checksums, executable format, architecture, and MCP tests i
 - Install Rust stable (the project uses 1.100.0), Cargo, and the native linker for your OS.
 - macOS: Xcode Command Line Tools; Windows: MSVC toolchain + Visual Studio Build Tools with C++ support; Linux: `build-essential`, `pkg-config`, and the runtime graphics/portal dependencies listed above.
 - Run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` before opening a PR.
-- Run `python3 scripts/test_release.py` for metadata/release-script tests; Python 3.11+ is required (CI uses 3.13).
+- Run `python3.11 scripts/test_release.py` for metadata/release-script tests; Python 3.11+ is required (CI uses 3.13).
 - Run `bash scripts/linux_test.sh` and `python scripts/windows_test.py` only on disposable native machines; they install and remove software.
 - The Android fixture is in `tests/android-fixture/README.md`; a real APK test is fixture-gated.
 - Update the Mac icon with `cargo run --example icon` and `iconutil -c icns target/Horust.iconset -o assets/Horust.icns`.

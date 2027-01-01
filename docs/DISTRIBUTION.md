@@ -4,7 +4,7 @@ The package version comes from `Cargo.toml`. Release assets have stable names un
 
 ## Release checklist
 
-1. Build on a feature branch. Run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` and `python3 scripts/test_release.py`. The native jobs in `desktop.yml` run on branch pushes. They build and exercise the packages on disposable hosts.
+1. Build on a feature branch. Run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` and `python3.11 scripts/test_release.py`. The native jobs in `desktop.yml` run on branch pushes. They build and exercise the packages on disposable hosts.
 2. Check the resulting binaries and installer logs. Download the `verified-release` artifact from the branch run to inspect the full set and generated manifests before tagging. The macOS runner needs Xcode and both Rust targets. Windows needs MSVC and Inno Setup 6. Ubuntu 24.04 needs dpkg, apt-utils, GnuPG, desktop-file-utils, the pinned AppImage tool and its runtime. The workflow verifies the AppImage downloads by SHA-256.
 3. Set up the publisher repositories and environments below. Keep `HORUST_PUBLISH` unset until this is complete. Restrict publishing environments to protected version tags and require reviewers. Protect tags and limit tag creation to maintainers. Use dedicated fine-grained tokens with repository contents write access for each target and read access to Horust releases.
 4. Release an approved commit with a new `vMAJOR.MINOR.PATCH` tag matching Cargo.toml and Cargo.lock. Do not reuse an existing release tag. The workflow checks all eleven artifacts, generates manifests and validates WinGet before publishing. GitHub Release creation starts as a draft. The job downloads that draft and compares it against the locally validated hashes before publishing it.
@@ -12,14 +12,14 @@ The package version comes from `Cargo.toml`. Release assets have stable names un
 
 ### Local verification
 
-Use a clean output directory. For a native release build use `cargo build --release --locked` followed by `python3 scripts/package.py PLATFORM --installer` with the appropriate platform name. For macOS add `--intel target/x86_64-apple-darwin/release` after building the Intel slice. For Linux, set `APPIMAGETOOL` and `APPIMAGE_RUNTIME` to the verified paths. Use `python3 scripts/check_package.py` to check all packages. Run `bash scripts/linux_test.sh` and `python scripts/windows_test.py` only on disposable native machines. Both install and remove software. The metadata scripts require Python 3.11+ (they use `tomllib`); CI uses Python 3.13.
+Use a clean output directory. For a native release build use `cargo build --release --locked` followed by `python3.11 scripts/package.py PLATFORM --installer` with the appropriate platform name. For macOS add `--intel target/x86_64-apple-darwin/release` after building the Intel slice. For Linux, set `APPIMAGETOOL` and `APPIMAGE_RUNTIME` to the verified paths. Use `python3.11 scripts/check_package.py` to check all packages. Run `bash scripts/linux_test.sh` and `python scripts/windows_test.py` only on disposable native machines. Both install and remove software. The metadata scripts require Python 3.11+ (they use `tomllib`); CI uses Python 3.13.
 
 For a full set of validated assets, place the archives and sidecars in `release-assets/`. Run the following from the project root with the actual tag.
 
 ```sh
-python3 scripts/release.py check v0.3.1
-python3 scripts/release.py generate v0.3.1
-python3 scripts/release.py validate v0.3.1
+python3.11 scripts/release.py check v0.3.1
+python3.11 scripts/release.py generate v0.3.1
+python3.11 scripts/release.py validate v0.3.1
 ```
 
 The generator produces the Cask, Scoop manifest, and WinGet manifests under `metadata/`. The fixture tests exercise rejection of inconsistent versions, missing files, changed bytes, and draft releases. Fixture metadata is for tests only.
