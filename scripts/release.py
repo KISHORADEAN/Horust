@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import tomllib
 from pathlib import Path
 from zipfile import ZipFile
@@ -58,6 +59,10 @@ def save(path, value):
 def generate(folder, dest, tag):
     v = version(tag)
     sums = hashes(folder)
+    # A rerun must not publish an older WinGet version left in the destination.
+    winget_root = dest / "winget/manifests/k/KISHORADEAN/Horust"
+    if winget_root.exists():
+        shutil.rmtree(winget_root)
     base = f"{PROJECT}/releases/download/{tag}"
     template = (ROOT / "packaging/homebrew/horust.rb").read_text()
     cask = template.replace("@VERSION@", v).replace("@DMG_SHA256@", sums[DMG])
@@ -131,6 +136,9 @@ def validate(folder, dest, tag):
     scoop = json.loads((dest / "scoop/bucket/horust.json").read_text())
     installer = (dest / f"winget/manifests/k/KISHORADEAN/Horust/{v}/{ID}.installer.yaml").read_text()
     manifests = dest / f"winget/manifests/k/KISHORADEAN/Horust/{v}"
+    versions = {p.name for p in manifests.parent.iterdir() if p.is_dir()}
+    if versions != {v}:
+        raise ValueError(f"Stale WinGet version directory: {sorted(versions - {v})}")
     for suffix, kind in [("", "version"), (".locale.en-US", "defaultLocale"), (".installer", "installer")]:
         body = (manifests / f"{ID}{suffix}.yaml").read_text().splitlines()
         required = [f"PackageIdentifier: {ID}", f"PackageVersion: {v}", f"ManifestType: {kind}", "ManifestVersion: 1.6.0"]

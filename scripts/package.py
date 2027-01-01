@@ -37,7 +37,11 @@ def run(*cmd, env=None):
 
 def write_sha256(path):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    Path(str(path) + ".sha256").write_text(f"{digest}  {path.name}\n", encoding="ascii")
+    # newline="\n" keeps sidecars LF even when packaging on Windows; CRLF
+    # sidecars break sha256sum -c and the prepare job's CRLF guard.
+    Path(str(path) + ".sha256").write_text(
+        f"{digest}  {path.name}\n", encoding="ascii", newline="\n"
+    )
     print(path, digest)
     return digest
 

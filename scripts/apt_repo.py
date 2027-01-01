@@ -15,7 +15,7 @@ def call(*args, cwd=None, data=None):
     return subprocess.run(args, input=data, cwd=cwd, stdout=subprocess.PIPE, check=True).stdout
 
 
-def build(package, destination, tag, fingerprint):
+def build(package, destination, tag, fingerprint, seed=None):
     v = version(tag)
     verify_sha256(package)
     if not re.fullmatch("[A-F0-9]{40}", fingerprint):
@@ -26,11 +26,26 @@ def build(package, destination, tag, fingerprint):
     metadata = call("dpkg-deb", "-f", package, "Package", "Version", "Architecture").decode()
     if set(metadata.splitlines()) != {"Package: horust", f"Version: {v}", "Architecture: amd64"}:
         raise ValueError("Unexpected Debian package identity")
-    destination.mkdir(parents=True, exist_ok=False)
+    if destination.exists():
+        raise ValueError(f"Destination already exists: {destination}")
     destination = destination.resolve()
-    pool = destination / "pool/main/h/horust"
-    pool.mkdir(parents=True)
-    shutil.copyfile(package, pool / f"horust_{v}_amd64.deb")
+    destination.mkdir(parents=True)
+    if seed is None:
+        pool = destination / "pool/main/h/horust"
+        pool.mkdir(parents=True)
+        shutil.copyfile(package, pool / f"horust_{v}_amd64.deb")
+    else:
+        seed = seed.resolve()
+        if not (seed / "pool").is_dir():
+            raise ValueError(f"Seed APT repository has no pool: {seed}")
+        # Rebuild the index from the full pool: old versions remain installable.
+        shutil.copytree(seed / "pool", destination / "pool", dirs_exist_ok=True)
+        pool = destination / "pool/main/h/horust"
+        existing = pool / f"horust_{v}_amd64.deb"
+        new_digest = hashlib.sha256(package.read_bytes()).hexdigest()
+        if existing.exists() and hashlib.sha256(existing.read_bytes()).hexdigest() != new_digest:
+            raise ValueError(f"{v} is already published with a different digest; refusing to overwrite")
+        shutil.copyfile(package, existing)
     dist = destination / "dists/stable"
     index = dist / "main/binary-amd64"
     index.mkdir(parents=True)
@@ -67,5 +82,6 @@ if __name__ == "__main__":
     parser.add_argument("package", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--fingerprint", required=True)
+    parser.add_argument("--seed", type=Path, help="Existing APT repository whose pool should be preserved")
     args = parser.parse_args()
-    build(args.package, args.destination, args.tag, args.fingerprint)
+    build(args.package, args.destination, args.tag, args.fingerprint, args.seed)
