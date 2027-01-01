@@ -62,10 +62,24 @@ Filename: "{app}\horust.exe"; Description: "{cm:LaunchProgram,Horust}"; Flags: n
 function NeedsAddPath(Param: string): boolean;
 var
   OrigPath: string;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath) then
+  begin
+    Result := True;
+    exit;
+  end;
+  Result := Pos(';' + Uppercase(Param) + ';', ';' + Uppercase(OrigPath) + ';') = 0;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  OrigPath: string;
   AppDir, AddedPath: string;
   Idx: Integer;
 begin
-  if (AddedPath <> '') and (CompareText(AddedPath, ExpandConstant('{app}')) <> 0) then
+  if CurUninstallStep = usPostUninstall then
+  begin
+    if (AddedPath <> '') and (CompareText(AddedPath, ExpandConstant('{app}')) <> 0) then
       exit;
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Horust\Installer', 'AddedPath');
     RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, 'Software\Horust\Installer');
