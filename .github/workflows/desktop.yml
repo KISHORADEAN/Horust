@@ -262,7 +262,7 @@ jobs:
 
   verify:
     needs: [release, packages]
-    if: always() && startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && vars.HORUST_PUBLISH == 'true' && github.repository == 'KISHORADEAN/Horust'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
