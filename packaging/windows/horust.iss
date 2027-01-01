@@ -63,25 +63,7 @@ function NeedsAddPath(Param: string): boolean;
 var
   OrigPath: string;
 begin
-  if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath) then
-  begin
-    Result := True;
-    exit;
-  end;
-  Result := Pos(';' + Uppercase(Param) + ';', ';' + Uppercase(OrigPath) + ';') = 0;
-end;
-
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  OrigPath: string;
-  AppDir, AddedPath: string;
-  Idx: Integer;
-begin
-  if CurUninstallStep = usPostUninstall then
-  begin
-    if not RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Horust\Installer', 'AddedPath', AddedPath) then
-      exit;
-    if CompareText(AddedPath, ExpandConstant('{app}')) <> 0 then
+  if (AddedPath <> '') and (CompareText(AddedPath, ExpandConstant('{app}')) <> 0) then
       exit;
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Horust\Installer', 'AddedPath');
     RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, 'Software\Horust\Installer');

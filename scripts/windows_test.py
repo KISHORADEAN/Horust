@@ -17,6 +17,16 @@ def user_path():
             return []
 
 
+def added_path():
+    try:
+        key_path = chr(92).join(["Software", "Horust", "Installer"])
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            return winreg.QueryValueEx(key, "AddedPath")[0]
+    except OSError:
+        return None
+
+
+
 def main():
     local = Path(os.environ["LOCALAPPDATA"])
     profile = local / "Horust"
@@ -48,12 +58,16 @@ def main():
             require((profile / name).read_bytes() == b"preserve", "Installer changed profile")
     shortcut = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Horust/Horust.lnk"
     require(shortcut.is_file(), "Missing Start menu shortcut")
+    print(f"AddedPath before uninstall: {added_path()!r}")
+    print(f"User PATH before uninstall: {user_path()!r}")
     subprocess.run([install / "unins000.exe", *flags], check=True, timeout=120)
     for _ in range(60):
         if not (install / "unins000.exe").exists():
             break
         time.sleep(0.5)
     require(not (install / "horust.exe").exists() and not shortcut.exists(), "Uninstall incomplete")
+    print(f"AddedPath after uninstall: {added_path()!r}")
+    print(f"User PATH after uninstall: {user_path()!r}")
     require(str(install) not in user_path(), "Uninstall left a PATH entry")
     for name in ("settings.json", "library.db"):
         require((profile / name).read_bytes() == b"preserve", "Uninstaller changed profile")
