@@ -52,7 +52,7 @@ Name: "{userdesktop}\Horust"; Filename: "{app}\horust.exe"; Tasks: desktopicon
 Name: "{group}\Uninstall Horust"; Filename: "{uninstallexe}"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Horust\Installer"; ValueType: string; ValueName: "AddedPath"; ValueData: "{app}"; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
+Root: HKCU; Subkey: "Software\Horust\Installer"; ValueType: string; ValueName: "AddedPath"; ValueData: "{app}"; Tasks: addtopath
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
 
 [Run]
@@ -89,7 +89,7 @@ begin
     begin
       AppDir := ExpandConstant('{app}');
       Idx := Pos(';' + Uppercase(AppDir) + ';', ';' + Uppercase(OrigPath) + ';');
-      if Idx > 0 then
+      while Idx > 0 do
       begin
         if Idx = 1 then
         begin
@@ -99,8 +99,9 @@ begin
         end
         else
           Delete(OrigPath, Idx - 1, Length(AppDir) + 1);
-        RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath);
+        Idx := Pos(';' + Uppercase(AppDir) + ';', ';' + Uppercase(OrigPath) + ';');
       end;
+      RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath);
     end;
   end;
 end;
