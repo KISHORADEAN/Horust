@@ -583,6 +583,16 @@ class ReleaseFlowTests(unittest.TestCase):
         self.check_patch.assert_called_once()
         self.assertEqual(self.downloads, [])
 
+    def test_release_json_finds_draft_via_releases_list(self):
+        payload = [{"tag_name": "v0.3.1", "draft": True, "id": 42}]
+        with patch.object(release_flow, "_run") as run:
+            run.return_value.stdout = json.dumps(payload).encode()
+            result = release_flow.release_json("v0.3.1")
+        self.assertEqual(result["id"], 42)
+        run.assert_called_once_with(
+            "gh", "api", "repos/KISHORADEAN/Horust/releases?per_page=100&page=1"
+        )
+
     def test_cleanup_deletes_only_created_draft(self):
         self.marker.write_text("v0.3.1\n")
         with patch.object(release_flow, "release_json", return_value={"draft": True}), \

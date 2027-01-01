@@ -22,20 +22,29 @@ def _run(*args, check=True):
     return subprocess.run(args, check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
-def api(path):
-    result = _run("gh", "api", path)
-    return json.loads(result.stdout)
-
-
 def release_json(tag):
-    try:
-        return api(f"repos/KISHORADEAN/Horust/releases/tags/{tag}")
-    except subprocess.CalledProcessError as exc:
-        # `gh api` exits nonzero for a missing release; a real API error is
-        # indistinguishable here, so treat a missing tag as "create".
-        if b"Not Found" in exc.stderr or b"HTTP 404" in exc.stderr:
+    """Return the release (including drafts) for tag, or None.
+
+    The /releases/tags/{tag} endpoint can return 404 for a draft release, so
+    list releases and match the tag instead. A draft created by prepare is
+    reused/published instead of being mistaken for a missing release.
+    """
+    page = 1
+    while page <= 20:
+        result = _run("gh", "api", f"repos/KISHORADEAN/Horust/releases?per_page=100&page={page}")
+        try:
+            data = json.loads(result.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"Unexpected releases API response: {result.stdout[:200]!r}") from exc
+        if not isinstance(data, list):
+            raise RuntimeError("Unexpected releases API response: expected a list")
+        for release in data:
+            if release.get("tag_name") == tag:
+                return release
+        if len(data) < 100:
             return None
-        raise
+        page += 1
+    return None
 
 
 def _download(tag, directory):

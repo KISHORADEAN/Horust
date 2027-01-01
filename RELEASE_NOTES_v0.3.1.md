@@ -76,10 +76,10 @@ Each has a `.sha256` sidecar; `SHA256SUMS.txt` lists the full set. Package-manag
 
 ## Verification evidence
 
-- Python release tests: **39/39** pass (including APT signature/fingerprint/missing/extra/modified/secret/full-tree/build-info cases).
+- Python release tests: **40/40** pass (including APT signature/fingerprint/missing/extra/modified/secret/full-tree/build-info cases and draft lookup via the releases list).
 - Rust: 133/133 normal (132 on Windows), 135/135 with Android fixtures; `cargo fmt`/`clippy` clean.
 - Distribution artifacts: **11/11** verified with `release.py check/validate`, `SHA256SUMS.txt`, and `check_package.py` from the CI `verified-release` artifact.
-- CI: build/prepare/status green on the pre-release source (run `53135960435`); the `v0.3.1` tag run is the official release build. Tag-gated release/packages/verify/winget run only with `HORUST_PUBLISH=true` and environment approvals.
+- CI: build/prepare/status green on the v0.3.1 fix commit; the `v0.3.1` tag run is the official release build. Tag-gated release/packages/verify/winget run only with `HORUST_PUBLISH=true` and environment approvals.
 
 ## Implementation history
 
