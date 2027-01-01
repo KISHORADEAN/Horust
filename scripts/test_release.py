@@ -63,9 +63,18 @@ class ReleaseTests(unittest.TestCase):
             response["draft"] = False
             with self.assertRaises(ValueError):
                 publish.check_release(self.tag, self.assets)
-            response["assets"] = [{"name": n, "digest": "sha256:" + release.digest(self.assets / n)}
-                                  for n in release.ASSETS]
+            names = list(release.ASSETS) + [n + ".sha256" for n in release.ASSETS] + ["SHA256SUMS.txt"]
+
+            def asset(name):
+                path = self.assets / name
+                digest = release.digest(path) if path.is_file() else "0" * 64
+                return {"name": name, "digest": "sha256:" + digest}
+
+            response["assets"] = [asset(n) for n in names]
             publish.check_release(self.tag, self.assets)
+            response["assets"].append(asset("trojan.exe"))
+            with self.assertRaises(ValueError):
+                publish.check_release(self.tag, self.assets)
 
     def test_single_non_forced_ref_update(self):
         with patch.object(release, "check"):
@@ -139,6 +148,37 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.validate(self.assets, self.meta, self.tag)
 
+    def test_generate_prunes_extra_tap_and_scoop_metadata(self):
+        stale_cask = self.meta / "tap/Casks/horust-0.3.0.rb"
+        stale_scoop = self.meta / "scoop/bucket/extra.json"
+        stale_cask.parent.mkdir(parents=True)
+        stale_scoop.parent.mkdir(parents=True)
+        stale_cask.write_text("stale\n")
+        stale_scoop.write_text("{}\n")
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
+        self.assertFalse(stale_cask.exists())
+        self.assertFalse(stale_scoop.exists())
+        release.validate(self.assets, self.meta, self.tag)
+
+    def test_validate_rejects_extra_metadata(self):
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
+        (self.meta / "tap/Casks/horust-0.3.0.rb").write_text("stale\n")
+        (self.meta / "scoop/bucket/extra.json").write_text("{}\n")
+        extra = self.meta / "winget/manifests/k/KISHORADEAN/Horust/0.3.1/extra.yaml"
+        extra.write_text("extra\n")
+        with self.assertRaises(ValueError):
+            release.validate(self.assets, self.meta, self.tag)
+
+    def test_validate_rejects_crlf_sha256sums(self):
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
+        sums = self.assets / "SHA256SUMS.txt"
+        sums.write_text(sums.read_text(encoding="ascii").replace("\n", "\r\n"), encoding="ascii", newline="")
+        with self.assertRaises(ValueError):
+            release.validate(self.assets, self.meta, self.tag)
+
     def test_verify_target_tap_and_apt(self):
         with patch.object(release, "check"):
             release.generate(self.assets, self.meta, self.tag)
@@ -181,6 +221,29 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(publish, "api", side_effect=fake_api):
             publish.verify_target("tap", self.tag, self.meta, self.assets)
             publish.verify_target("apt", self.tag, self.meta, self.assets)
+
+    def test_verify_release_rejects_extra_assets(self):
+        names = list(release.ASSETS) + [n + ".sha256" for n in release.ASSETS] + ["SHA256SUMS.txt"]
+
+        def asset(name):
+            path = self.assets / name
+            digest = release.digest(path) if path.is_file() else "0" * 64
+            return {"name": name, "digest": "sha256:" + digest}
+
+        assets = [asset(n) for n in names]
+        assets.append(asset("trojan.exe"))
+        with patch.object(publish, "api", return_value={
+            "tag_name": self.tag, "draft": False, "prerelease": False, "assets": assets
+        }):
+            with self.assertRaises(ValueError):
+                publish.verify_release(self.tag, self.assets)
+
+    def test_verify_rejects_draft_release(self):
+        with patch.object(publish, "api", return_value={
+            "tag_name": self.tag, "draft": True, "prerelease": False, "assets": []
+        }):
+            with self.assertRaises(ValueError):
+                publish.verify_release(self.tag, self.assets)
 
     def test_verify_rejects_tap_metadata_mismatch(self):
         with patch.object(release, "check"):
@@ -266,6 +329,17 @@ class ReleaseFlowTests(unittest.TestCase):
         self.assertFalse(self.marker.exists())
         run.assert_not_called()
 
+    def test_prepare_create_failure_does_not_delete_existing_draft(self):
+        with patch.object(release_flow, "release_json", side_effect=[None, {"draft": True}]), \
+             patch.object(release_flow, "_run", side_effect=subprocess.CalledProcessError(
+                 1, ["gh", "release", "create"])) as run, \
+             patch.object(release_flow, "_download"), \
+             patch.object(release_flow, "_validate"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                release_flow.prepare("v0.3.1", self.assets, self.meta)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(run.call_count, 1)
+
     def test_prepare_cleans_created_draft_if_validation_fails(self):
         with patch.object(release_flow, "release_json", side_effect=[None, {"draft": True}]), \
              patch.object(release_flow, "_run") as run, \
@@ -319,6 +393,17 @@ class ReleaseFlowTests(unittest.TestCase):
 
 
 class AptSeedTests(unittest.TestCase):
+    def test_copy_seed_pool_rejects_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed = root / "pool/main/h/horust"
+            seed.mkdir(parents=True)
+            (seed / "old.deb").write_bytes(b"old")
+            os.symlink("/proc/self/environ", seed / "evil")
+            with self.assertRaises(ValueError):
+                apt_repo._copy_seed_pool(seed, root / "out/pool")
+            self.assertFalse((root / "out/pool/main/h/horust/evil").exists())
+
     def test_seed_preserves_old_pool_and_rebuilds_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

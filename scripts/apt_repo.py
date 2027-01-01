@@ -15,6 +15,31 @@ def call(*args, cwd=None, data=None):
     return subprocess.run(args, input=data, cwd=cwd, stdout=subprocess.PIPE, check=True).stdout
 
 
+def _copy_seed_pool(source, destination):
+    """Copy a seed pool without following symlinks or publishing non-regular files."""
+    source = Path(source)
+    destination = Path(destination)
+    if source.is_symlink():
+        raise ValueError(f"APT seed pool is a symlink: {source}")
+    destination.mkdir(parents=True, exist_ok=True)
+    for root, dirs, files in os.walk(source, followlinks=False):
+        root_path = Path(root)
+        for name in list(dirs):
+            candidate = root_path / name
+            if candidate.is_symlink():
+                raise ValueError(f"Symlink in APT seed pool: {candidate}")
+        for name in files:
+            candidate = root_path / name
+            if candidate.is_symlink():
+                raise ValueError(f"Symlink in APT seed pool: {candidate}")
+            if not candidate.is_file():
+                raise ValueError(f"Non-regular file in APT seed pool: {candidate}")
+        target = destination / root_path.relative_to(source)
+        target.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            shutil.copy2(root_path / name, target / name)
+
+
 def build(package, destination, tag, fingerprint, seed=None):
     v = version(tag)
     verify_sha256(package)
@@ -39,7 +64,7 @@ def build(package, destination, tag, fingerprint, seed=None):
         if not (seed / "pool").is_dir():
             raise ValueError(f"Seed APT repository has no pool: {seed}")
         # Rebuild the index from the full pool: old versions remain installable.
-        shutil.copytree(seed / "pool", destination / "pool", dirs_exist_ok=True)
+        _copy_seed_pool(seed / "pool", destination / "pool")
         pool = destination / "pool/main/h/horust"
         existing = pool / f"horust_{v}_amd64.deb"
         new_digest = hashlib.sha256(package.read_bytes()).hexdigest()

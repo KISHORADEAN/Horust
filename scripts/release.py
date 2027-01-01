@@ -48,6 +48,9 @@ def hashes(folder):
         raise ValueError(f"Unexpected files in release: {sorted(unexpected)}")
     for item in ASSETS:
         verify_sha256(folder / item)
+    sums_path = folder / "SHA256SUMS.txt"
+    if sums_path.exists() and b"\r" in sums_path.read_bytes():
+        raise ValueError("SHA256SUMS.txt contains CR characters; packaging must write LF")
     return {item: digest(folder / item) for item in ASSETS}
 
 
@@ -60,6 +63,10 @@ def generate(folder, dest, tag):
     v = version(tag)
     sums = hashes(folder)
     # A rerun must not publish an older WinGet version left in the destination.
+    for rel in ("tap/Casks", "scoop/bucket"):
+        target = dest / rel
+        if target.exists():
+            shutil.rmtree(target)
     winget_root = dest / "winget/manifests/k/KISHORADEAN/Horust"
     if winget_root.exists():
         shutil.rmtree(winget_root)
@@ -144,6 +151,16 @@ def validate(folder, dest, tag):
         required = [f"PackageIdentifier: {ID}", f"PackageVersion: {v}", f"ManifestType: {kind}", "ManifestVersion: 1.6.0"]
         if not all(body.count(field) == 1 for field in required):
             raise ValueError("WinGet manifest identity mismatch")
+    expected_manifests = {f"{ID}{suffix}.yaml" for suffix in ("", ".locale.en-US", ".installer")}
+    actual_manifests = {p.name for p in manifests.iterdir() if p.is_file()}
+    if actual_manifests != expected_manifests:
+        raise ValueError(f"Unexpected WinGet manifests: {sorted(actual_manifests - expected_manifests)}")
+    tap_files = {p.relative_to(dest / "tap").as_posix() for p in (dest / "tap").rglob("*") if p.is_file()}
+    if tap_files != {"Casks/horust.rb"}:
+        raise ValueError(f"Unexpected Homebrew metadata: {sorted(tap_files)}")
+    scoop_files = {p.relative_to(dest / "scoop").as_posix() for p in (dest / "scoop").rglob("*") if p.is_file()}
+    if scoop_files != {"bucket/horust.json"}:
+        raise ValueError(f"Unexpected Scoop metadata: {sorted(scoop_files)}")
     checks = [
         f'version "{v}"' in cask, f'sha256 "{sums[DMG]}"' in cask,
         f'{base}/{DMG}' in cask.replace("#{version}", v),

@@ -64,9 +64,10 @@ def prepare(tag, assets=Path("release-assets"), metadata=Path("metadata")):
             _download(tag, tmp)
             _validate(tag, tmp, metadata)
         except Exception:
-            # Remove only the draft this run created; a pre-existing draft is
-            # never touched by prepare().
-            existing = release_json(tag)
+            # Remove only the draft this run created. The marker is written
+            # after a successful create, so a create failure must never
+            # delete a pre-existing draft.
+            existing = release_json(tag) if MARKER.exists() else None
             if existing is not None and existing.get("draft"):
                 _run("gh", "release", "delete", tag, "--yes")
             MARKER.unlink(missing_ok=True)

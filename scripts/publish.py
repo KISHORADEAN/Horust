@@ -20,14 +20,38 @@ def api(path, method="GET", body=None):
     return json.loads(result.stdout)
 
 
-def check_release(tag, assets):
-    release = api("repos/KISHORADEAN/Horust/releases/latest")
-    if release["tag_name"] != tag or release["draft"] or release["prerelease"]:
+def _expected_release_assets():
+    return set(ASSETS) | {name + ".sha256" for name in ASSETS} | {"SHA256SUMS.txt"}
+
+
+def _fetch_release(tag):
+    return api(f"repos/KISHORADEAN/Horust/releases/tags/{tag}")
+
+
+def _assert_release_matches(release, assets, tag):
+    if release.get("tag_name") != tag or release.get("draft") or release.get("prerelease"):
         raise ValueError("Only the current published stable release can be distributed")
     remote = {item["name"]: item["digest"] for item in release["assets"]}
+    expected = _expected_release_assets()
+    missing = expected - set(remote)
+    extra = set(remote) - expected
+    if missing or extra:
+        raise ValueError(
+            f"Published asset set mismatch for {tag}: "
+            f"missing={sorted(missing)} extra={sorted(extra)}"
+        )
     for name in ASSETS:
         if remote.get(name) != "sha256:" + digest(assets / name):
             raise ValueError(f"Published asset digest mismatch: {name}")
+
+
+def check_release(tag, assets):
+    _assert_release_matches(_fetch_release(tag), assets, tag)
+
+
+def verify_release(tag, assets):
+    _assert_release_matches(_fetch_release(tag), assets, tag)
+    print(f"OK release {tag}")
 
 
 def _ref(repo, branch):
@@ -92,6 +116,7 @@ def verify_target(target, tag, metadata, assets):
 
 
 def verify_all(tag, metadata, assets):
+    verify_release(tag, assets)
     for target in REPOS:
         verify_target(target, tag, metadata, assets)
 
