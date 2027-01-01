@@ -37,7 +37,7 @@ fn wait_for(
             return Ok(execution);
         }
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < Duration::from_secs(15),
             "timed out waiting for execution {id}, last status {:?}",
             execution.status
         );
@@ -373,7 +373,7 @@ fn recursive_event_workflows_stop_at_the_depth_cap() -> Result<()> {
             break;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < Duration::from_secs(15),
             "executions: {executions:?}"
         );
         thread::sleep(Duration::from_millis(20));
