@@ -24,6 +24,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.13'
@@ -120,6 +122,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: Horust-*
@@ -146,12 +150,14 @@ jobs:
           python3 scripts/release.py validate "$tag"
           ruby -c metadata/tap/Casks/horust.rb
           ruby -ryaml -e 'ARGV.each { |f| YAML.safe_load_file(f) }' metadata/winget/manifests/k/KISHORADEAN/Horust/*/*.yaml
+          printf '{"commit":"%s","tag":"%s"}\n' "$(git rev-parse HEAD)" "$tag" > build-info.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-release
           path: |
             release-assets/
             metadata/
+            build-info.json
           if-no-files-found: error
 
   winget:
@@ -194,6 +200,9 @@ jobs:
         run: |
           git fetch --unshallow origin main
           git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
+      - name: Verify verified-release provenance
+        run: |
+          commit="$(git rev-parse HEAD)" python3 -c 'import os,sys; sys.path.insert(0,"scripts"); import release; release.check_build_info("build-info.json", os.environ["commit"], os.environ["GITHUB_REF_NAME"])'
       - name: Prepare draft (reuse or create)
         run: python3 scripts/release_flow.py prepare "$GITHUB_REF_NAME"
       - name: Publish and verify public bytes
@@ -266,6 +275,7 @@ jobs:
       - name: Verify all package repositories
         env:
           GH_TOKEN: ${{ github.token }}
+          APT_FINGERPRINT: ${{ vars.HORUST_APT_FINGERPRINT }}
         run: python3 scripts/publish.py verify "$GITHUB_REF_NAME" --metadata metadata --assets release-assets
 
   status:

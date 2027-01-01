@@ -1,5 +1,6 @@
 """Exercise metadata generation and rejection paths without publishing anything."""
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -128,6 +129,16 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(fake.ref, "commit")
         self.assertEqual(sum(1 for call in calls if call[0] == "PATCH"), 2)
 
+    def test_check_build_info(self):
+        self.meta.mkdir(parents=True, exist_ok=True)
+        info = self.meta / "build-info.json"
+        info.write_text(json.dumps({"commit": "abc", "tag": self.tag}) + "\n")
+        release.check_build_info(info, "abc", self.tag)
+        with self.assertRaises(ValueError):
+            release.check_build_info(info, "def", self.tag)
+        with self.assertRaises(ValueError):
+            release.check_build_info(info, "abc", "v0.3.0")
+
     def test_generate_prunes_stale_winget_versions(self):
         with patch.object(release, "check"):
             release.generate(self.assets, self.meta, self.tag)
@@ -179,7 +190,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.validate(self.assets, self.meta, self.tag)
 
-    def test_verify_target_tap_and_apt(self):
+    def test_verify_target_tap(self):
         with patch.object(release, "check"):
             release.generate(self.assets, self.meta, self.tag)
         cask = (self.meta / "tap/Casks/horust.rb").read_bytes()
@@ -220,7 +231,116 @@ class ReleaseTests(unittest.TestCase):
 
         with patch.object(publish, "api", side_effect=fake_api):
             publish.verify_target("tap", self.tag, self.meta, self.assets)
+
+    def test_verify_target_apt_manifest_and_signatures(self):
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
+        version = self.tag[1:]
+        deb = (self.assets / "horust-linux-x64.deb").read_bytes()
+        deb_digest = release.digest(self.assets / "horust-linux-x64.deb")
+        manifest = f"{deb_digest}  pool/main/h/horust/horust_{version}_amd64.deb\n"
+        packages = (
+            f"Package: horust\nVersion: {version}\nArchitecture: amd64\n"
+            f"Filename: pool/main/h/horust/horust_{version}_amd64.deb\n"
+            f"SHA256: {deb_digest}\n\n"
+        ).encode()
+        apt_dir = self.meta / "apt"
+        (apt_dir / "dists/stable/main/binary-amd64").mkdir(parents=True)
+        (apt_dir / "pool/main/h/horust").mkdir(parents=True)
+        (apt_dir / "dists/stable/main/binary-amd64/Packages").write_bytes(packages)
+        (apt_dir / "dists/stable/InRelease").write_bytes(b"inrelease")
+        (apt_dir / "dists/stable/Release").write_bytes(b"release")
+        (apt_dir / "dists/stable/Release.gpg").write_bytes(b"releasegpg")
+        (apt_dir / f"pool/main/h/horust/horust_{version}_amd64.deb").write_bytes(deb)
+        (apt_dir / "Horust.gpg").write_bytes(b"public-key")
+        (apt_dir / apt_repo.MANIFEST).write_text(manifest)
+        (apt_dir / apt_repo.MANIFEST_SIG).write_bytes(b"manifest-sig")
+        (apt_dir / ".nojekyll").write_bytes(b"")
+        (apt_dir / "index.html").write_bytes(b"<html></html>")
+        trees = {
+            "tap": {"tree": [{"path": "Casks/horust.rb", "mode": "100644",
+                             "type": "blob", "sha": "cask"}]},
+            "apt": {"tree": [
+                {"path": "dists/stable/main/binary-amd64/Packages", "mode": "100644",
+                 "type": "blob", "sha": "pkgs"},
+                {"path": "dists/stable/InRelease", "mode": "100644",
+                 "type": "blob", "sha": "inrel"},
+                {"path": "dists/stable/Release", "mode": "100644",
+                 "type": "blob", "sha": "rel"},
+                {"path": "dists/stable/Release.gpg", "mode": "100644",
+                 "type": "blob", "sha": "relgpg"},
+                {"path": f"pool/main/h/horust/horust_{version}_amd64.deb", "mode": "100644",
+                 "type": "blob", "sha": "deb"},
+                {"path": "Horust.gpg", "mode": "100644", "type": "blob", "sha": "gpg"},
+                {"path": apt_repo.MANIFEST, "mode": "100644", "type": "blob", "sha": "manifest"},
+                {"path": apt_repo.MANIFEST_SIG, "mode": "100644", "type": "blob", "sha": "mansig"},
+                {"path": ".nojekyll", "mode": "100644", "type": "blob", "sha": "nojekyll"},
+                {"path": "index.html", "mode": "100644", "type": "blob", "sha": "index"},
+            ]},
+        }
+        blobs = {
+            "cask": (self.meta / "tap/Casks/horust.rb").read_bytes(),
+            "pkgs": packages, "inrel": b"inrelease", "rel": b"release",
+            "relgpg": b"releasegpg", "deb": deb, "gpg": b"public-key",
+            "manifest": manifest.encode(), "mansig": b"manifest-sig",
+            "nojekyll": b"", "index": b"<html></html>",
+        }
+        repos = {"tap": "homebrew-tap", "apt": "horust-apt"}
+
+        def fake_api(path, method="GET", body=None):
+            if "/git/trees/" in path:
+                for target, repo in repos.items():
+                    if f"repos/KISHORADEAN/{repo}/git/trees/" in path:
+                        return trees[target]
+                raise AssertionError(path)
+            if "/git/blobs/" in path:
+                sha = path.rsplit("/", 1)[-1]
+                return {"content": base64.b64encode(blobs[sha]).decode("ascii")}
+            raise AssertionError(path)
+
+        bindir = Path(tempfile.mkdtemp()) / "bin"
+        bindir.mkdir()
+        (bindir / "gpg").write_text(
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "args = sys.argv[1:]\n"
+            "if '--dearmor' in args:\n"
+            "    sys.stdout.buffer.write(b'fake-ring')\n"
+            "elif '--show-keys' in args:\n"
+            "    print('fpr:::::::::' + 'A' * 40 + ':')\n"
+            "else:\n"
+            "    raise SystemExit(0)\n"
+        )
+        (bindir / "gpgv").write_text("#!/bin/sh\nexit 0\n")
+        for name in ("gpg", "gpgv"):
+            (bindir / name).chmod(0o755)
+        env = {"PATH": f"{bindir}:{os.environ['PATH']}", "APT_FINGERPRINT": "A" * 40}
+        with patch.dict(os.environ, env, clear=False), patch.object(publish, "api", side_effect=fake_api):
             publish.verify_target("apt", self.tag, self.meta, self.assets)
+
+    def test_publish_rejects_extra_metadata(self):
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
+        (self.meta / "tap/Casks/evil.rb").write_text("evil")
+        with self.assertRaises(ValueError):
+            publish.publish("tap", self.tag, self.meta / "tap")
+
+    def test_publish_rejects_apt_metadata_without_manifest(self):
+        folder = self.meta / "apt"
+        folder.mkdir(parents=True)
+        (folder / "Horust.gpg").write_bytes(b"x")
+        with self.assertRaises(ValueError):
+            publish.publish("apt", self.tag, folder)
+
+    def test_verify_tree_rejects_extra_local_files(self):
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
+        (self.meta / "tap/Casks/evil.rb").write_text("evil")
+        with self.assertRaises(ValueError):
+            publish._assert_tree_matches(
+                "tap", "repos/KISHORADEAN/homebrew-tap",
+                {"Casks/horust.rb": {"type": "blob", "sha": "cask"}}, self.meta,
+            )
 
     def test_verify_release_rejects_extra_assets(self):
         names = list(release.ASSETS) + [n + ".sha256" for n in release.ASSETS] + ["SHA256SUMS.txt"]
@@ -447,6 +567,9 @@ class AptSeedTests(unittest.TestCase):
                 "    out.parent.mkdir(parents=True, exist_ok=True)\n"
                 "    out.write_bytes(b'fake-signature')\n"
                 "    raise SystemExit(0)\n"
+                "if '--show-keys' in args:\n"
+                "    print('fpr:::::::::' + 'A' * 40 + ':')\n"
+                "    raise SystemExit(0)\n"
                 "raise SystemExit(0)\n"
             )
             (bindir / "gpgv").write_text("#!/bin/sh\nexit 0\n")
@@ -463,6 +586,12 @@ class AptSeedTests(unittest.TestCase):
             old_pool = seed / "pool/main/h/horust"
             old_pool.mkdir(parents=True)
             (old_pool / "horust_0.3.0_amd64.deb").write_bytes(b"old 0.3.0")
+            (seed / "Horust.gpg").write_bytes(b"fake-public-key")
+            old_digest = hashlib.sha256((old_pool / "horust_0.3.0_amd64.deb").read_bytes()).hexdigest()
+            (seed / apt_repo.MANIFEST).write_text(
+                f"{old_digest}  pool/main/h/horust/horust_0.3.0_amd64.deb\n"
+            )
+            (seed / apt_repo.MANIFEST_SIG).write_bytes(b"manifest-signature")
 
             env = {"GNUPGHOME": str(root / "gnupg"), "PATH": f"{bindir}:{os.environ['PATH']}"}
             (root / "gnupg").mkdir()
@@ -477,6 +606,29 @@ class AptSeedTests(unittest.TestCase):
             self.assertIn("horust_0.3.0_amd64.deb", index)
             self.assertIn("horust_0.3.1_amd64.deb", index)
             self.assertTrue((root / "out/apt/dists/stable/InRelease").is_file())
+            out_manifest = root / "out/apt" / apt_repo.MANIFEST
+            self.assertTrue(out_manifest.is_file())
+            self.assertTrue((root / "out/apt" / apt_repo.MANIFEST_SIG).is_file())
+            self.assertIn("horust_0.3.1_amd64.deb", out_manifest.read_text())
+
+    def test_manifest_entries_reject_tamper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "root"
+            (root / "pool/main/h/horust").mkdir(parents=True)
+            deb = root / "pool/main/h/horust/old.deb"
+            deb.write_bytes(b"old")
+            manifest = root / apt_repo.MANIFEST
+            manifest.write_text(
+                f"{hashlib.sha256(b'old').hexdigest()}  pool/main/h/horust/old.deb\n"
+            )
+            apt_repo._verify_manifest_entries(root, manifest)
+            deb.write_bytes(b"tampered")
+            with self.assertRaises(ValueError):
+                apt_repo._verify_manifest_entries(root, manifest)
+            deb.write_bytes(b"old")
+            (root / "pool/main/h/horust/extra.deb").write_bytes(b"extra")
+            with self.assertRaises(ValueError):
+                apt_repo._verify_manifest_entries(root, manifest)
 
 
 if __name__ == "__main__":

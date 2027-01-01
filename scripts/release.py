@@ -38,6 +38,12 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def check_build_info(path, commit, tag):
+    info = json.loads(Path(path).read_text(encoding="utf-8"))
+    if info.get("commit") != commit or info.get("tag") != tag:
+        raise ValueError("Verified-release build metadata does not match the tagged commit")
+
+
 def hashes(folder):
     expected = set(ASSETS) | {a + ".sha256" for a in ASSETS}
     missing = expected - {p.name for p in folder.iterdir()}

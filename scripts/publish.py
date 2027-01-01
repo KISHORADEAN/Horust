@@ -1,11 +1,15 @@
 """Publish one verified metadata tree with a single fast-forward ref update."""
 import argparse
 import base64
+import hashlib
 import json
+import os
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
+import apt_repo
 from release import version, digest, ASSETS
 
 REPOS = {"tap": "homebrew-tap", "scoop": "scoop-bucket", "apt": "horust-apt"}
@@ -76,6 +80,115 @@ def _blob(repo, sha):
     return base64.b64decode(api(f"{repo}/git/blobs/{sha}")["content"])
 
 
+def _local_tree(root):
+    return {
+        path.relative_to(root).as_posix(): path
+        for path in Path(root).rglob("*")
+        if path.is_file() and not path.is_symlink()
+    }
+
+
+def _apt_blob(repo, entries, path):
+    if path not in entries:
+        raise ValueError(f"APT repository is missing {path}")
+    return _blob(repo, entries[path]["sha"])
+
+
+def _assert_publish_allowed(target, folder):
+    folder = Path(folder)
+    if target == "apt":
+        for name in (apt_repo.MANIFEST, apt_repo.MANIFEST_SIG):
+            if not (folder / name).exists():
+                raise ValueError(f"APT metadata requires the signed {name}")
+        for path in folder.rglob("*"):
+            if path.is_symlink():
+                raise ValueError(f"Symlink in APT metadata: {path.relative_to(folder).as_posix()}")
+            if not path.is_file():
+                continue
+            relative = path.relative_to(folder).as_posix()
+            if relative.startswith(("dists/", "pool/")) or relative in apt_repo.ALLOWED_APT_ROOT:
+                continue
+            raise ValueError(f"Unexpected APT metadata entry: {relative}")
+    else:
+        expected = "Casks/horust.rb" if target == "tap" else "bucket/horust.json"
+        for path in folder.rglob("*"):
+            if path.is_symlink():
+                raise ValueError(f"Symlink in {target} metadata: {path.relative_to(folder).as_posix()}")
+            if not path.is_file():
+                continue
+            relative = path.relative_to(folder).as_posix()
+            if relative != expected:
+                raise ValueError(f"Unexpected {target} metadata entry: {relative}")
+
+
+def _assert_tree_matches(target, repo, entries, metadata):
+    local = _local_tree(metadata / target)
+    remote = {path: item["sha"] for path, item in entries.items() if item["type"] == "blob"}
+    if set(local) != set(remote):
+        missing = sorted(set(local) - set(remote))
+        extra = sorted(set(remote) - set(local))
+        raise ValueError(f"{target} repository tree mismatch: missing={missing} extra={extra}")
+    for relative, path in local.items():
+        if _blob(repo, remote[relative]) != path.read_bytes():
+            raise ValueError(f"{target} metadata mismatch: {relative}")
+
+
+def _check_fingerprint(ring, fingerprint):
+    keys = subprocess.run(
+        ["gpg", "--batch", "--with-colons", "--show-keys", str(ring)],
+        check=True, stdout=subprocess.PIPE,
+    ).stdout.decode()
+    fingerprints = {line.split(":")[9] for line in keys.splitlines() if line.startswith("fpr:")}
+    if fingerprint not in fingerprints:
+        raise ValueError(f"APT repository is not signed by the expected fingerprint {fingerprint}")
+
+
+def _verify_apt_manifest(repo, entries, fingerprint, work):
+    manifest = work / apt_repo.MANIFEST
+    signature = work / apt_repo.MANIFEST_SIG
+    public = work / "Horust.gpg"
+    for name, destination in ((apt_repo.MANIFEST, manifest), (apt_repo.MANIFEST_SIG, signature), ("Horust.gpg", public)):
+        if name not in entries:
+            raise ValueError(f"APT repository is missing {name}")
+        destination.write_bytes(_apt_blob(repo, entries, name))
+    ring = work / "manifest-pub.gpg"
+    ring.write_bytes(subprocess.run(
+        ["gpg", "--batch", "--dearmor"], input=public.read_bytes(), check=True, stdout=subprocess.PIPE,
+    ).stdout)
+    subprocess.run(["gpgv", "--keyring", str(ring), str(signature), str(manifest)], check=True)
+    _check_fingerprint(ring, fingerprint)
+    root = work / "root"
+    (root / "pool").mkdir(parents=True, exist_ok=True)
+    for relative, expected in apt_repo._parse_manifest(manifest).items():
+        destination = root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(_apt_blob(repo, entries, relative))
+        if hashlib.sha256(destination.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"APT pool file does not match the signed manifest: {relative}")
+    apt_repo._verify_manifest_entries(root, manifest)
+
+
+def _verify_apt_release_signature(repo, entries, fingerprint, work):
+    public = work / "Horust.gpg"
+    public.write_bytes(_apt_blob(repo, entries, "Horust.gpg"))
+    ring = work / "release-pub.gpg"
+    ring.write_bytes(subprocess.run(
+        ["gpg", "--batch", "--dearmor"], input=public.read_bytes(), check=True, stdout=subprocess.PIPE,
+    ).stdout)
+    for signed, clear in (("dists/stable/InRelease", None), ("dists/stable/Release.gpg", "dists/stable/Release")):
+        if signed not in entries or (clear is not None and clear not in entries):
+            raise ValueError(f"APT repository is missing {signed}")
+        signed_path = work / "signed.gpg"
+        signed_path.write_bytes(_apt_blob(repo, entries, signed))
+        if clear is None:
+            subprocess.run(["gpgv", "--keyring", str(ring), str(signed_path)], check=True)
+        else:
+            clear_path = work / "clear"
+            clear_path.write_bytes(_apt_blob(repo, entries, clear))
+            subprocess.run(["gpgv", "--keyring", str(ring), str(signed_path), str(clear_path)], check=True)
+    _check_fingerprint(ring, fingerprint)
+
+
 def verify_target(target, tag, metadata, assets):
     v = version(tag)
     repo = "repos/KISHORADEAN/" + REPOS[target]
@@ -105,6 +218,16 @@ def verify_target(target, tag, metadata, assets):
                 found = True
         if not found:
             raise ValueError("APT index does not contain the new package/digest")
+        fingerprint = os.environ.get("APT_FINGERPRINT", "")
+        if not fingerprint:
+            raise ValueError("APT_FINGERPRINT is required for APT verification")
+        deb_blob = _apt_blob(repo, entries, required[3])
+        if hashlib.sha256(deb_blob).hexdigest() != expected:
+            raise ValueError("APT pool .deb does not match the release asset")
+        with tempfile.TemporaryDirectory(prefix="horust-verify-") as tmp:
+            work = Path(tmp)
+            _verify_apt_manifest(repo, entries, fingerprint, work)
+            _verify_apt_release_signature(repo, entries, fingerprint, work)
     else:
         relative = "Casks/horust.rb" if target == "tap" else "bucket/horust.json"
         local = metadata / ("tap/Casks/horust.rb" if target == "tap" else "scoop/bucket/horust.json")
@@ -112,6 +235,7 @@ def verify_target(target, tag, metadata, assets):
             raise ValueError(f"{target} repository is missing {relative}")
         if _blob(repo, entries[relative]["sha"]) != local.read_bytes():
             raise ValueError(f"{target} metadata does not match the generated metadata")
+    _assert_tree_matches(target, repo, entries, metadata)
     print(f"OK {target} {tag}")
 
 
@@ -124,6 +248,7 @@ def verify_all(tag, metadata, assets):
 def publish(target, tag, folder):
     repo = "repos/KISHORADEAN/" + REPOS[target]
     branch = "gh-pages" if target == "apt" else "main"
+    _assert_publish_allowed(target, folder)
     last_error = None
     for attempt in range(3):
         head = _ref(repo, branch)
