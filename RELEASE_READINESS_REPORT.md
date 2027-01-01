@@ -375,7 +375,7 @@ Both are in the distribution worktree on `feat/complete-distribution`, added in 
 
 ## 12. Final completion pass (v0.3.1 documentation and APT hardening)
 
-This section supersedes the pre-merge status in sections 1–11. The distribution implementation was merged through PR #5 at merge commit `b6325ee` (`ce8257f` feature head). The completion pass adds the v0.3.1 README/docs/release notes, GitHub templates/SECURITY, APT signature/fingerprint/missing/extra/modified/secret/full-tree regression tests, clearer signature-error handling, the Windows uninstaller PATH cleanup/marker validation, and the automation test timeout. Content/docs head: `f74a8da2087856d8ae8623fa01198d53c4b256ce`; this section is committed in a report-only commit after it, and the final main HEAD is that report commit.
+This section supersedes the pre-merge status in sections 1–11. The distribution implementation was merged through PR #5 at merge commit `b6325ee` (`ce8257f` feature head). The completion pass adds the v0.3.1 README/docs/release notes, GitHub templates/SECURITY, APT signature/fingerprint/missing/extra/modified/secret/full-tree regression tests, clearer signature-error handling, the Windows uninstaller PATH cleanup/marker validation, and the automation test timeout. Content/docs head: `f74a8da2087856d8ae8623fa01198d53c4b256ce`; report-only corrections followed in `24312f2` (status/CI evidence), `0ef9b41` (verify gating), and this release-status correction; the final main HEAD is the commit containing this correction.
 
 ### Classification
 
