@@ -77,7 +77,10 @@ def _verify_manifest_signature(root, fingerprint):
     ring = Path(tempfile.mkdtemp(prefix="horust-apt-")) / "pub.gpg"
     try:
         ring.write_bytes(call("gpg", "--batch", "--dearmor", data=public.read_bytes()))
-        call("gpgv", "--keyring", str(ring), str(signature), str(manifest))
+        try:
+            call("gpgv", "--keyring", str(ring), str(signature), str(manifest))
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(f"APT manifest signature verification failed: {exc}") from exc
         keys = call("gpg", "--batch", "--with-colons", "--show-keys", str(ring)).decode()
         fingerprints = {line.split(":")[9] for line in keys.splitlines() if line.startswith("fpr:")}
         if fingerprint not in fingerprints:

@@ -318,6 +318,102 @@ class ReleaseTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=False), patch.object(publish, "api", side_effect=fake_api):
             publish.verify_target("apt", self.tag, self.meta, self.assets)
 
+    def test_verify_target_apt_missing_release_metadata(self):
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
+        version = self.tag[1:]
+        apt = self.meta / "apt"
+        (apt / "dists/stable/main/binary-amd64").mkdir(parents=True)
+        (apt / "pool/main/h/horust").mkdir(parents=True)
+        (apt / "dists/stable/main/binary-amd64/Packages").write_text(
+            f"Package: horust\nVersion: {version}\nArchitecture: amd64\n"
+            f"Filename: pool/main/h/horust/horust_{version}_amd64.deb\n"
+        )
+        (apt / "dists/stable/Release").write_bytes(b"release")
+        (apt / "dists/stable/Release.gpg").write_bytes(b"releasegpg")
+        (apt / f"pool/main/h/horust/horust_{version}_amd64.deb").write_bytes(b"deb")
+        (apt / "Horust.gpg").write_bytes(b"pub")
+        (apt / apt_repo.MANIFEST).write_text("00  pool/x\n")
+        (apt / apt_repo.MANIFEST_SIG).write_bytes(b"sig")
+        (apt / ".nojekyll").write_bytes(b"")
+        (apt / "index.html").write_bytes(b"<html></html>")
+        trees = {"apt": {"tree": [
+            {"path": "dists/stable/main/binary-amd64/Packages", "mode": "100644",
+             "type": "blob", "sha": "pkgs"},
+            {"path": "dists/stable/Release", "mode": "100644",
+             "type": "blob", "sha": "rel"},
+            {"path": "dists/stable/Release.gpg", "mode": "100644",
+             "type": "blob", "sha": "relgpg"},
+            {"path": f"pool/main/h/horust/horust_{version}_amd64.deb", "mode": "100644",
+             "type": "blob", "sha": "deb"},
+            {"path": "Horust.gpg", "mode": "100644", "type": "blob", "sha": "pub"},
+            {"path": apt_repo.MANIFEST, "mode": "100644", "type": "blob", "sha": "manifest"},
+            {"path": apt_repo.MANIFEST_SIG, "mode": "100644", "type": "blob", "sha": "mansig"},
+            {"path": ".nojekyll", "mode": "100644", "type": "blob", "sha": "nojekyll"},
+            {"path": "index.html", "mode": "100644", "type": "blob", "sha": "index"},
+        ]}}
+        blobs = {"pkgs": b"packages", "rel": b"release", "relgpg": b"releasegpg",
+                 "deb": b"deb", "pub": b"pub", "manifest": b"manifest",
+                 "mansig": b"sig", "nojekyll": b"", "index": b"<html></html>"}
+        repos = {"apt": "horust-apt"}
+
+        def fake_api(path, method="GET", body=None):
+            if "/git/trees/" in path:
+                for repo in repos.values():
+                    if f"repos/KISHORADEAN/{repo}/git/trees/" in path:
+                        return trees["apt"]
+                raise AssertionError(path)
+            raise AssertionError(path)
+
+        with patch.object(publish, "api", side_effect=fake_api):
+            with self.assertRaises(ValueError):
+                publish.verify_target("apt", self.tag, self.meta, self.assets)
+
+    def test_secret_files_rejected_from_publish(self):
+        with patch.object(release, "check"):
+            release.generate(self.assets, self.meta, self.tag)
+        (self.meta / "tap/Casks/.env").write_text("SECRET=1\n")
+        with self.assertRaises(ValueError):
+            publish._assert_publish_allowed("tap", self.meta / "tap")
+        apt = self.meta / "apt"
+        apt.mkdir(parents=True, exist_ok=True)
+        (apt / apt_repo.MANIFEST).write_text("")
+        (apt / apt_repo.MANIFEST_SIG).write_bytes(b"sig")
+        (apt / "id_rsa").write_text("secret\n")
+        with self.assertRaises(ValueError):
+            publish._assert_publish_allowed("apt", apt)
+
+    def test_verify_apt_manifest_signature_error(self):
+        deb = b"deb"
+        manifest = f"{hashlib.sha256(deb).hexdigest()}  pool/main/h/horust/x.deb\n"
+        entries = {
+            "pool-manifest.sha256": {"type": "blob", "sha": "manifest"},
+            "pool-manifest.sha256.asc": {"type": "blob", "sha": "sig"},
+            "Horust.gpg": {"type": "blob", "sha": "pub"},
+            "pool/main/h/horust/x.deb": {"type": "blob", "sha": "deb"},
+        }
+        blobs = {"manifest": manifest.encode(), "sig": b"sig", "pub": b"pub", "deb": deb}
+
+        def api(path, method="GET", body=None):
+            if "/git/blobs/" in path:
+                sha = path.rsplit("/", 1)[-1]
+                return {"content": base64.b64encode(blobs[sha]).decode("ascii")}
+            raise AssertionError(path)
+
+        def fake_run(args, **kwargs):
+            if "gpgv" in args:
+                raise subprocess.CalledProcessError(1, args)
+            if "--dearmor" in args:
+                return subprocess.CompletedProcess(args, 0, stdout=b"ring", stderr=b"")
+            return subprocess.CompletedProcess(args, 0, stdout=b"", stderr=b"")
+
+        with patch.object(publish, "api", side_effect=api), \
+             patch.object(publish.subprocess, "run", side_effect=fake_run):
+            with self.assertRaises(ValueError):
+                publish._verify_apt_manifest(
+                    "repos/KISHORADEAN/horust-apt", entries, "A" * 40, Path(tempfile.mkdtemp())
+                )
+
     def test_publish_rejects_extra_metadata(self):
         with patch.object(release, "check"):
             release.generate(self.assets, self.meta, self.tag)
@@ -629,6 +725,82 @@ class AptSeedTests(unittest.TestCase):
             (root / "pool/main/h/horust/extra.deb").write_bytes(b"extra")
             with self.assertRaises(ValueError):
                 apt_repo._verify_manifest_entries(root, manifest)
+            (root / "pool/main/h/horust/extra.deb").unlink()
+            (root / "pool/main/h/horust/old.deb").unlink()
+            with self.assertRaises(ValueError):
+                apt_repo._verify_manifest_entries(root, manifest)
+
+    def test_manifest_signature_rejects_invalid_signature(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "seed"
+            root.mkdir()
+            (root / "Horust.gpg").write_bytes(b"key")
+            (root / apt_repo.MANIFEST).write_text("00  pool/x\n")
+            (root / apt_repo.MANIFEST_SIG).write_bytes(b"sig")
+            bindir = Path(tmp) / "bin"
+            bindir.mkdir()
+            (bindir / "gpg").write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "args = sys.argv[1:]\n"
+                "if '--dearmor' in args:\n"
+                "    sys.stdout.buffer.write(b'ring')\n"
+                "elif '--show-keys' in args:\n"
+                "    print('fpr:::::::::' + 'A' * 40 + ':')\n"
+                "else:\n"
+                "    raise SystemExit(0)\n"
+            )
+            (bindir / "gpgv").write_text("#!/bin/sh\nexit 1\n")
+            for name in ("gpg", "gpgv"):
+                (bindir / name).chmod(0o755)
+            env = {"PATH": f"{bindir}:{os.environ['PATH']}"}
+            with patch.dict(os.environ, env, clear=False):
+                with self.assertRaises(ValueError):
+                    apt_repo._verify_manifest_signature(root, "A" * 40)
+
+    def test_manifest_signature_rejects_wrong_fingerprint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "seed"
+            root.mkdir()
+            (root / "Horust.gpg").write_bytes(b"key")
+            (root / apt_repo.MANIFEST).write_text("00  pool/x\n")
+            (root / apt_repo.MANIFEST_SIG).write_bytes(b"sig")
+            bindir = Path(tmp) / "bin"
+            bindir.mkdir()
+            (bindir / "gpg").write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "args = sys.argv[1:]\n"
+                "if '--dearmor' in args:\n"
+                "    sys.stdout.buffer.write(b'ring')\n"
+                "elif '--show-keys' in args:\n"
+                "    print('fpr:::::::::' + 'B' * 40 + ':')\n"
+                "else:\n"
+                "    raise SystemExit(0)\n"
+            )
+            (bindir / "gpgv").write_text("#!/bin/sh\nexit 0\n")
+            for name in ("gpg", "gpgv"):
+                (bindir / name).chmod(0o755)
+            env = {"PATH": f"{bindir}:{os.environ['PATH']}"}
+            with patch.dict(os.environ, env, clear=False):
+                with self.assertRaises(ValueError):
+                    apt_repo._verify_manifest_signature(root, "A" * 40)
+
+    def test_manifest_signature_missing_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "seed"
+            root.mkdir()
+            (root / "Horust.gpg").write_bytes(b"key")
+            (root / apt_repo.MANIFEST_SIG).write_bytes(b"sig")
+            with self.assertRaises(ValueError):
+                apt_repo._verify_manifest_signature(root, "A" * 40)
+            (root / apt_repo.MANIFEST_SIG).unlink()
+            (root / apt_repo.MANIFEST).write_text("00  pool/x\n")
+            with self.assertRaises(ValueError):
+                apt_repo._verify_manifest_signature(root, "A" * 40)
+            (root / "Horust.gpg").unlink()
+            with self.assertRaises(ValueError):
+                apt_repo._verify_manifest_signature(root, "A" * 40)
 
 
 if __name__ == "__main__":

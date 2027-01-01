@@ -155,7 +155,10 @@ def _verify_apt_manifest(repo, entries, fingerprint, work):
     ring.write_bytes(subprocess.run(
         ["gpg", "--batch", "--dearmor"], input=public.read_bytes(), check=True, stdout=subprocess.PIPE,
     ).stdout)
-    subprocess.run(["gpgv", "--keyring", str(ring), str(signature), str(manifest)], check=True)
+    try:
+        subprocess.run(["gpgv", "--keyring", str(ring), str(signature), str(manifest)], check=True)
+    except subprocess.CalledProcessError as exc:
+        raise ValueError("APT manifest signature verification failed") from exc
     _check_fingerprint(ring, fingerprint)
     root = work / "root"
     (root / "pool").mkdir(parents=True, exist_ok=True)
@@ -181,11 +184,17 @@ def _verify_apt_release_signature(repo, entries, fingerprint, work):
         signed_path = work / "signed.gpg"
         signed_path.write_bytes(_apt_blob(repo, entries, signed))
         if clear is None:
-            subprocess.run(["gpgv", "--keyring", str(ring), str(signed_path)], check=True)
+            try:
+                subprocess.run(["gpgv", "--keyring", str(ring), str(signed_path)], check=True)
+            except subprocess.CalledProcessError as exc:
+                raise ValueError("APT InRelease signature verification failed") from exc
         else:
             clear_path = work / "clear"
             clear_path.write_bytes(_apt_blob(repo, entries, clear))
-            subprocess.run(["gpgv", "--keyring", str(ring), str(signed_path), str(clear_path)], check=True)
+            try:
+                subprocess.run(["gpgv", "--keyring", str(ring), str(signed_path), str(clear_path)], check=True)
+            except subprocess.CalledProcessError as exc:
+                raise ValueError("APT Release.gpg signature verification failed") from exc
     _check_fingerprint(ring, fingerprint)
 
 
