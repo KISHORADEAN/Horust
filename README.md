@@ -6,17 +6,24 @@
     Image/CBZ/ZIP library, OPDS catalog, Android extensions via Suwayomi, and a local MCP server.
   </p>
   <p align="center">
-    <img alt="Version" src="https://img.shields.io/badge/version-0.3.1-0D1117?style=flat&logo=github&logoColor=white">
+    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/KISHORADEAN/Horust/desktop.yml?branch=main&event=push&label=CI&style=flat">
+    <img alt="Latest release" src="https://img.shields.io/github/v/release/KISHORADEAN/Horust?include_prereleases&sort=semver&style=flat">
     <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat">
     <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-light?style=flat">
     <img alt="Built with Rust" src="https://img.shields.io/badge/build-Rust-stable-orange?style=flat&logo=rust&logoColor=white">
-    <img alt="CI" src="https://img.shields.io/github/actions/workflow/status/KISHORADEAN/Horust/desktop.yml?branch=main&label=CI&style=flat">
   </p>
+  <p align="center"><em>v0.3.1 is prepared. The first public GitHub Release and package-manager publications are pending owner approval; the badges reflect the repository state, not an unpublished build.</em></p>
 </div>
 
-Horust is a community edition for reading comics on Windows, Linux, and macOS. The app is independent of [Mihon for Android](https://github.com/mihonapp/mihon); its design and file layout reference that project, with no affiliation. The interface and MCP server are written in Rust.
+Horust is a community edition for reading comics on Windows, Linux, and macOS. It is independent of [Mihon for Android](https://github.com/mihonapp/mihon); its design and file layout reference that project, with no affiliation. The reader and MCP server are written in Rust.
 
-## Features
+## 1. Project introduction
+
+Horust is a desktop manga reader with a local library, OPDS catalog access, Suwayomi-based Android extensions, a built-in MCP server for automation, and a volume-based EPUB exporter for Kindle. It works offline for local files and keeps credentials, extensions, and downloads in a private local data directory. There is no account, cloud sync, or mandatory network service.
+
+The project is developed and released as a community edition. The distribution automation builds and verifies macOS, Windows, and Linux artifacts, package-manager metadata, checksums, and APT metadata. Public publication, signing, notarization, and live repository updates are owner-controlled.
+
+## 2. Features
 
 **Library & reader**
 - Import image folders, CBZ, or ZIP; read without extracting to disk.
@@ -42,7 +49,27 @@ Horust is a community edition for reading comics on Windows, Linux, and macOS. T
 - Typed workflow automation engine with manual and event triggers, plus an **Automation** tab in the desktop app (Dashboard, Approval Center, Workflow Manager, Execution Monitor).
 - Ready-to-paste configuration from **Settings → Copy MCP config**.
 
-## Installation
+**Import & data**
+- Import Mihon backups without downloading images; re-import updates records without duplicates.
+- Local library, settings, downloads, and automation state live in the user data directory; `HORUST_HOME` can override it.
+- Older `library.json` is migrated automatically to `library.db`; backups are retained under `backups/`.
+
+## 3. Supported platforms
+
+| Platform | Expected artifacts | Status |
+| --- | --- | --- |
+| Windows x64 | Inno Setup installer, portable ZIP, MCP ZIP | Build/verify CI; SmartScreen unsigned |
+| macOS (Apple Silicon + Intel) | Universal DMG and portable ZIP | Build/verify CI; ad hoc signed; notarization pending |
+| Linux x64 (Ubuntu 24.04 baseline) | DEB, AppImage, TAR.GZ, MCP TAR.GZ | Build/verify CI; APT publication pending |
+| MCP CLI | macOS arm64/x86_64, Windows x64, Linux x64 | Build/verify CI |
+
+Package-manager availability is not claimed until publication is verified: Homebrew and Scoop repositories are README-only placeholders, APT has no published repository, and WinGet manifests are prepared but not submitted. Intel macOS runtime execution is not verified; the universal build includes an x86_64 slice.
+
+## 4. Screenshots / preview
+
+No screenshots are committed in this repository yet. Add a screenshot or UI preview (for example `docs/screenshot.png`) after the first public build and reference it here. The logo is [assets/Horust.png](assets/Horust.png).
+
+## 5. Installation
 
 Check [GitHub Releases](https://github.com/KISHORADEAN/Horust/releases) for published builds. The first public release and package manifests are pending. Each full package includes the reader and `horust-mcp`. Keep your library and settings in the user data directory when replacing or removing the application.
 
@@ -93,7 +120,7 @@ The signed APT repository is not published yet; when available, it requires a pu
 
 Use `horust --help` and `horust --version` for desktop launch options and version. The standalone `horust-mcp` server runs over stdio without a GUI. Extract the corresponding `horust-mcp-macos-arm64.zip`, `horust-mcp-macos-x86_64.zip`, `horust-mcp-windows-x64.zip`, or `horust-mcp-linux-x64.tar.gz` and add the extracted directory to PATH. Run `horust-mcp --help` or `horust-mcp --version` to verify it. See the [MCP guide](docs/MCP.md) for configuration.
 
-## Getting started
+## 6. Quick start
 
 1. **Install or extract Horust** using one of the packages above.
 2. **Import comics**: drag CBZ, ZIP, or series folders into the window. For multiple series, choose **Import collection**.
@@ -143,7 +170,7 @@ Compatibility follows the [Suwayomi extension API](https://github.com/Suwayomi/S
 
 </details>
 
-## Controls
+## 7. Controls
 
 | Action | Keys |
 | --- | --- |
@@ -160,38 +187,58 @@ Compatibility follows the [Suwayomi extension API](https://github.com/Suwayomi/S
 
 Left-to-right, right-to-left, and webtoon modes are available from the reader or **Settings**. The last page marks a chapter as finished. Re-reading keeps this status. Click **Not yet** to mark a chapter as finished. Click **Finished** to reset its progress.
 
-## Send to Kindle
+## 8. Local library management
 
-Open **Send to Kindle** and choose a series with downloaded chapters. Pick **Volumes**, **One book per selection**, or **One book per chapter**. In volume mode, Horust detects volumes from `ComicInfo.xml` or explicit `Volume N`/`Vol. N` labels. Chapters without metadata remain unassigned so you can create volumes, move/reorder chapters, choose covers, or apply your own chapters-per-volume rule. Review the grouping and metadata, choose a Kindle model, covers, layout options, image scaling/quality, reading direction, and output folder, then **Convert to EPUB**.
+- Import image folders, CBZ, or ZIP; the original files stay where they are and archives are read without extraction.
+- Use **Import collection** for a folder tree with series folders and chapters; `ComicInfo.xml` and covers are optional.
+- Use **Settings → Import Mihon backup** for `.tachibk`, `.proto.gz`, or raw protobuf backups. Re-importing updates records without duplicates; the report shows New/Merged/Skipped counts.
+- Remote chapters from backups appear as **Not downloaded** until download support exists; reading status and bookmarks can still change.
+- Data lives in the user data directory (`~/Library/Application Support/Horust` on macOS, `%LOCALAPPDATA%\Horust` on Windows, `$XDG_DATA_HOME/Horust` or `~/.local/share/Horust` on Linux). `HORUST_HOME` overrides it.
+- The active library is `library.db` (SQLite); `settings.json` stores settings; `downloads` holds downloads; `backups/` retains migration copies. Close both programs before copying data for backup. Include the original comics separately.
+- Older `library.json` is migrated automatically to `library.db` on first open, then left in place and no longer read/written; a byte-identical copy is stored in `backups/library-v1-*.json`.
+- Removing a series deletes the series record and its progress; it does not delete the source files. File paths in the library are absolute.
 
-Horust validates every EPUB before reporting success. File sizes are checked against the selected delivery route; oversized volumes are split at chapter boundaries (or pages when one chapter is too large) into `Volume_001_Part_01`, `Part_02`, and so on. The summary lists every file, size, cover, chapter count, validation result, and split. For Gmail delivery, the app calculates the complete MIME message size before sending. Full details and limits are in [docs/KINDLE.md](docs/KINDLE.md).
+## 9. OPDS integration
 
-Covers default to the series cover file, falling back to a clearly labeled generated text cover with the series title and volume number. You can choose a local image, a back cover, or no cover, and preview covers before conversion. Generated text covers are fallbacks, not official artwork.
+Horust speaks OPDS 1.2. Open **Catalog**, enter the feed URL (for example `https://example.org/opds`), and click **Connect**. Use **Open** to browse subcatalogs and **Download** to save archives into the library. Basic login requires HTTPS or localhost; credentials are kept in memory for the current session.
 
-## Local MCP server & automation
+The catalog supports single-origin links without redirects and CBZ/ZIP archives up to 512 MiB. Catalog search filters the currently open page. Unsupported link chains or archives may fail gracefully; see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+## 10. Suwayomi integration
+
+Horust can run the Suwayomi Server locally for Android extensions. Download and start the server once; the app fetches and verifies the official v2.4.2373 package, or you can provide an official archive. The server listens on loopback with random credentials; its data lives in the private `suwayomi-data` subfolder.
+
+- **Repositories:** add an index address (`index.pb`, `index.min.json`, or `repo.json`) from a trusted publisher. Use **Manage** to add/remove; removing a repository does not remove installed extensions.
+- **Install/update/uninstall:** search, select a language, check the package/repository/file address, and confirm with **Trust and install**. Updates and removals use the same confirmation flow. Keiyoushi is pre-recognized since 0.3.1.
+- **Browse/download:** choose a source, browse or search, then **Chapter list → Download & read**. Images are verified and complete chapters are stored as CBZ under `downloads/suwayomi`; limits are 5,000 pages and 512 MiB per chapter.
+- **Your own server:** enter a base address without `/api/v1`; no login or Basic is supported, and HTTP is restricted to loopback. **Disconnect** clears the desktop session and leaves the server running.
+- **Limits/security:** extensions run with the server account's permissions; there are no bundled repositories/APKs. Compatibility follows Suwayomi extension API 1.3–1.6. Android-specific features, WebView, interactive login, and source-specific settings may not work. MCP cannot install APKs.
+
+Full details are in [docs/MCP.md](docs/MCP.md) and the Suwayomi section of this README.
+
+## 11. Built-in MCP server
 
 In **Settings**, choose **Copy MCP config**. Paste the JSON into a client that supports `mcpServers` (such as Claude Desktop, Hermes Agent, or other standard MCP clients). The client runs `horust-mcp` over [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). There is no network port to open.
 
-- **Permission modes**: `--read-only` exposes 13 read-only tools; removing `--read-only` (default `controlled-write`) exposes all 30 tools while still requiring explicit operator approval for destructive operations (`remove_from_library`, `reset_reading_progress`); `--approval-required` requires operator approval for every write tool.
-- **Approvals & Automation UI**: Open the **Automation** tab in the desktop app to view the **Dashboard**, approve or reject requests in the **Approval Center** (or use `horust-mcp --approve <id>` / `--deny <id>` in a local terminal), manage and run workflows in the **Workflow Manager**, and monitor or cancel runs in the **Execution Monitor**.
-- **In-process engine**: Workflows and event dispatch run in-process inside `horust` or `horust-mcp` against the shared SQLite database; events emitted while neither process is running are dispatched on next startup.
+- **Permission modes:** `--read-only` exposes 13 read-only tools; removing `--read-only` (default `controlled-write`) exposes all 30 tools while still requiring explicit operator approval for destructive operations (`remove_from_library`, `reset_reading_progress`); `--approval-required` requires operator approval for every write tool.
+- **Resources/prompts:** 16 resources (+ 3 URI templates) and 10 prompts are exposed alongside the tools.
+- **Data:** the app and server use the same account's local data directory; the active location is shown in **Settings**. `HORUST_HOME` can override it.
+- **Standalone:** extract the MCP archive for your platform, add it to PATH, and run `horust-mcp --help` / `horust-mcp --version`.
 
 See [docs/MCP.md](docs/MCP.md) for the full tool, resource, prompt, workflow, approval, and client configuration reference.
 
-The app and server store the library and automation state in the same account's local data directory. The active location is shown in **Settings**. The `HORUST_HOME` variable can override this directory. The active library is in `library.db` (SQLite); `library.lock` is only used during the first migration, `automation.lock` coordinates the single active workflow engine between the app and MCP server, `settings.json` stores settings, and `downloads` holds downloads. `library.json` from older versions is migrated automatically on first open, then left in place and no longer read or written; a byte-identical copy is stored in `backups/library-v1-*.json`. Close both programs before copying data for backup. Include the original comics separately. File paths in the library are absolute.
+## 12. MCP automation
 
-## Import Mihon backup
+The **Automation** tab provides a Dashboard, Approval Center, Workflow Manager, and Execution Monitor. Approvals can also be handled with `horust-mcp --approve <id>` / `--deny <id>` in a local terminal.
 
-In **Settings**, choose **Import Mihon backup**. Select a `.tachibk` file, a `.proto.gz` file, or a raw protobuf file. Series, remote chapters, categories, favorites, history, bookmarks, and progress go straight into the library without downloading images. Re-importing the same file updates data without duplicating entries, and imported progress is not lost when merged with local chapters. The **Import report** shows **New**, **Merged**, and **Skipped** counts for each record type. When Suwayomi is connected, the report lists sources under **Installed extensions**, **Sources without an installed extension**, or **Not checked**. Horust does not yet export Mihon backups.
+- **Engine:** workflows and event dispatch run in-process inside `horust` or `horust-mcp` against the shared SQLite database; events emitted while neither process is running are dispatched on next startup.
+- **Triggers:** manual and event triggers; workflow definitions are stored with the automation state.
+- **Approvals:** `controlled-write` requires approval for destructive operations; `approval-required` requires approval for every write tool. Approvals are SQLite-backed single-use operator approvals.
+- **Monitoring:** view runs, cancel executions, and inspect the approval center from the desktop app.
 
-## Limitations of this version
+See [docs/MCP.md](docs/MCP.md) for workflow examples, event names, tool semantics, and client configuration.
 
-- Local file support is limited to image folders and passwordless CBZ/ZIP. RAR/CBR, 7z, EPUB import, and trackers are not yet supported; EPUB export is available through **Send to Kindle**.
-- Remote chapters imported from backups appear as **Not downloaded** and cannot be opened until download support is available; reading status and bookmarks can still be changed.
-- The Catalog menu uses [OPDS 1.2](https://specs.opds.io/opds-1.2). The catalog supports single-origin links without redirects and CBZ/ZIP archives up to 512 MiB. Catalog search filters the currently open page.
-- The reader loads one page up to 64 MiB compressed. Long webtoon pages are split into multiple textures. Images above 32 megapixels or wider than the GPU limit may be downscaled. Large chapters may take longer to scan.
-
-## Build from source
+## 13. Build from source
 
 Use Rust stable with Cargo and the system's native linker. Windows uses the MSVC toolchain and Visual Studio Build Tools with C++ support. macOS uses Xcode Command Line Tools. On Ubuntu install `build-essential` and `pkg-config`. Rust 1.100.0 is used for local builds.
 
@@ -228,6 +275,42 @@ python3 scripts/check_package.py
 
 Checks cover package checksums, executable format, architecture, and MCP tests if the package OS matches the host OS. To update the Mac icon in the source, run `cargo run --example icon` then `iconutil -c icns target/Horust.iconset -o assets/Horust.icns`.
 
-## License
+## 14. Development setup
+
+- Install Rust stable (the project uses 1.100.0), Cargo, and the native linker for your OS.
+- macOS: Xcode Command Line Tools; Windows: MSVC toolchain + Visual Studio Build Tools with C++ support; Linux: `build-essential`, `pkg-config`, and the runtime graphics/portal dependencies listed above.
+- Run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` before opening a PR.
+- Run `python3 scripts/test_release.py` for metadata/release-script tests; Python 3.11+ is required (CI uses 3.13).
+- Run `bash scripts/linux_test.sh` and `python scripts/windows_test.py` only on disposable native machines; they install and remove software.
+- The Android fixture is in `tests/android-fixture/README.md`; a real APK test is fixture-gated.
+- Update the Mac icon with `cargo run --example icon` and `iconutil -c icns target/Horust.iconset -o assets/Horust.icns`.
+- Do not commit secrets, signing keys, build artifacts, or generated metadata from a real release. Use feature branches and normal commits; do not force-push shared history.
+
+## 15. Troubleshooting
+
+- **macOS Gatekeeper blocks the app:** the build is ad hoc signed and notarization is pending. Open **System Settings → Privacy & Security** and allow the app, or build from source / use the approved signed build when available. Verify the DMG checksum first.
+- **Windows SmartScreen warns:** the installer is unsigned. Only run installers from the official release/checksum; verify `Get-FileHash` against the published SHA-256.
+- **Linux dependencies/AppImage fails:** install the graphics/portal packages (`libgl1`, `libxkbcommon0`, `libx11-6`, `libwayland-client0`, `xdg-desktop-portal` and the backend), make the AppImage executable, and check the desktop session. The DEB targets Ubuntu 24.04/amd64.
+- **Suwayomi will not start:** check the private `suwayomi-data` folder, port/loopback availability, Java/runtime extraction, and that the app is not already running another server. Re-download/restart or provide an official archive. MCP cannot install APKs.
+- **MCP client cannot connect:** confirm `horust-mcp` is on PATH, the config uses stdio (not HTTP), the permission mode is valid, and the data directory is writable. Check the client logs and `horust-mcp --help`.
+- **Checksum/archive fails:** re-download the exact asset; do not use a partial file. Compare the SHA-256 sidecar or `SHA256SUMS.txt`.
+- **Unsupported archives:** RAR/CBR, 7z, EPUB import, and trackers are not supported. EPUB export is available through **Send to Kindle**.
+- **Data lost/corrupt:** close Horust, back up the data directory and original comics, and restore the backup; do not run two instances against the same library while repairing it.
+
+See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) for more.
+
+## 16. Contributing
+
+Contributions are welcome through issues and pull requests. Use the issue/PR templates, describe the problem and reproduction, and keep changes focused. Run the formatting, lint, Rust tests, and Python release tests locally; add regression tests for bug fixes. Do not include secrets, signing keys, or unrelated refactors. See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md). Security reports should follow [SECURITY.md](.github/SECURITY.md) rather than a public issue.
+
+## 17. License
 
 Horust is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution to Mihon's file design/layout and the Suwayomi integration (MPL-2.0).
+
+## 18. Acknowledgements
+
+- [Mihon](https://github.com/mihonapp/mihon) for the file design/layout reference and community context; Horust is unaffiliated.
+- [Suwayomi](https://github.com/Suwayomi/Suwayomi-Server) and its extension API/extension ecosystem; the integration is MPL-2.0.
+- [Keiyoushi](https://github.com/keiyoushi/extensions) for the extension index used by the app's pre-recognized repository.
+- The Rust, UI, archive, image, MCP, and open-source tooling communities.
+- Contributors and testers who reported issues and helped validate builds.
